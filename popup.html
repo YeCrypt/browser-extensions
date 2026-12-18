@@ -1,0 +1,83 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      body { width: 340px; margin: 0; background: #09090d; color: #e4e4e7; font: 13px system-ui, sans-serif; }
+      header { display: flex; align-items: center; gap: 10px; padding: 14px 14px 12px; border-bottom: 1px solid #1c1c22;
+        background: radial-gradient(120% 140% at 0% 0%, rgba(34,211,238,.12), transparent 60%); }
+      header img { width: 30px; height: 30px; border-radius: 8px; }
+      h1 { font-size: 14px; margin: 0; letter-spacing: .2px; }
+      #host { margin-top: 2px; color: #67e8f9; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 250px; }
+      main { padding: 12px 14px 4px; }
+      p { margin: 0 0 10px; color: #a1a1aa; font-size: 12px; line-height: 1.4; }
+
+      #search { width: 100%; padding: 8px 10px; margin-bottom: 8px; border-radius: 10px; border: 1px solid #27272a; background: #0f0f14; color: inherit; outline: none; }
+      #search:focus { border-color: #22d3ee; }
+      #list { max-height: 270px; overflow-y: auto; margin: 0 -6px; padding: 0 6px; scrollbar-width: thin; scrollbar-color: #3f3f46 transparent; }
+      .group { margin: 6px 0 4px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: #71717a; }
+      details { margin-top: 6px; }
+      summary { cursor: pointer; font-size: 11px; color: #fcd34d; padding: 6px 2px; list-style: none; }
+      summary::before { content: "▸ "; }
+      details[open] summary::before { content: "▾ "; }
+
+      .login { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; margin-bottom: 6px; padding: 8px 10px;
+        border: 1px solid #1f1f26; border-radius: 12px; background: #101016; color: inherit; cursor: pointer; transition: border-color .12s, background .12s; }
+      .login:hover:not(:disabled) { border-color: #22d3ee; background: #12131a; }
+      .login:focus-visible { outline: 2px solid #22d3ee; outline-offset: 1px; }
+      .login:disabled { opacity: .5; cursor: default; }
+      .avatar { flex: none; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; font-weight: 700; font-size: 13px; color: #04141a; }
+      .meta { min-width: 0; flex: 1; }
+      .login b { display: block; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .login span { display: block; font-size: 11px; color: #a1a1aa; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .chev { flex: none; color: #52525b; font-size: 16px; }
+      .login:hover .chev { color: #22d3ee; }
+
+      label.small { display: block; margin: 8px 0 4px; font-size: 11px; color: #a1a1aa; }
+      select { width: 100%; padding: 7px; border-radius: 8px; border: 1px solid #27272a; background: #0f0f14; color: inherit; }
+      .link { flex: 1; padding: 9px; border: 0; border-radius: 10px; font-weight: 600; cursor: pointer; color: #000; background: linear-gradient(90deg, #22d3ee, #6366f1); }
+      .ghost { padding: 9px 14px; border: 1px solid #27272a; border-radius: 10px; background: transparent; color: inherit; cursor: pointer; }
+      #prompt { padding: 12px; border: 1px solid #27272a; border-radius: 12px; background: #101016; margin-bottom: 8px; }
+      #prompt p { color: #e4e4e7; }
+      #prompt input { width: 100%; padding: 9px 10px; margin-bottom: 10px; border-radius: 10px; border: 1px solid #3f3f46; background: #000; color: inherit; outline: none; }
+      #prompt input:focus { border-color: #22d3ee; }
+      .row { display: flex; gap: 6px; }
+      #status { margin: 4px 0 8px; font-size: 12px; min-height: 16px; color: #a1a1aa; }
+      #status:empty { display: none; }
+      #status.ok { color: #6ee7b7; } #status.err { color: #fda4af; }
+
+      footer { margin-top: 6px; padding: 10px 14px 12px; border-top: 1px solid #1c1c22; background: #0b0b10; }
+      .toggle { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 0; cursor: pointer; color: #d4d4d8; font-size: 12px; }
+      .toggle input { appearance: none; flex: none; width: 32px; height: 18px; border-radius: 999px; background: #3f3f46; position: relative; cursor: pointer; transition: background .15s; margin: 0; }
+      .toggle input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s; }
+      .toggle input:checked { background: linear-gradient(90deg, #22d3ee, #6366f1); }
+      .toggle input:checked::after { transform: translateX(14px); }
+      #autoNote { margin-top: 4px; font-size: 10.5px; color: #71717a; line-height: 1.4; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <img src="icons/icon.png" alt="" />
+      <div><h1>YeCrypt</h1><div id="host"></div></div>
+    </header>
+    <main>
+      <div id="prompt" hidden>
+        <p id="promptText"></p>
+        <input id="promptInput" type="password" autocomplete="off" />
+        <div class="row"><button id="promptOk" class="link">Continue</button><button id="promptCancel" class="ghost">Cancel</button></div>
+      </div>
+      <input id="search" type="search" placeholder="Search logins" hidden />
+      <div id="list"></div>
+      <div id="otp"></div>
+      <div id="status">Looking for logins…</div>
+    </main>
+    <footer>
+      <label class="toggle">Show a YeCrypt button in login fields <input type="checkbox" id="inline" /></label>
+      <label class="toggle">Fill automatically when a page loads <input type="checkbox" id="auto" /></label>
+      <div id="autoNote"></div>
+    </footer>
+    <script src="popup.js"></script>
+  </body>
+</html>

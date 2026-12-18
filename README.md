@@ -1,0 +1,36 @@
+# YeCrypt browser extension
+
+Fills logins and 2FA codes from the YeCrypt desktop app. The extension never reads the vault: it asks
+the app, and only the login you pick comes back. Everything you are asked (Master Lock passphrase, key
+passphrase, "fill anyway?") is asked in the popup, so you never leave the browser. YeCrypt only has to
+be running with its screen unlocked.
+
+## Install (development)
+
+1. In YeCrypt open **Settings → Browser Extension**, switch it on and press **Register**.
+2. Chrome / Edge / Brave: open `chrome://extensions`, enable Developer mode, **Load unpacked** and
+   choose this folder. The manifest carries a fixed key, so the extension ID is
+   `iomjhinjnpbleppaceaoocdncchjhicp`, which is the one the app allows.
+3. Firefox: open `about:debugging#/runtime/this-firefox`, **Load Temporary Add-on** and pick
+   `manifest.json`. For a permanent install the add-on must be signed (AMO).
+
+Use the toolbar button or `Ctrl+Shift+L` on a login page.
+
+## Publishing
+
+A store assigns its own ID unless the same key is used. If the Chrome Web Store ID differs, add it
+to `CHROME_EXTENSION_ID` handling in `src-tauri/src/browser_bridge.rs` and register again.
+
+## Automatic fill
+
+Off by default. In the popup, tick **Fill automatically when a page loads** (the browser asks for
+access to sites), and tick **Skip the passphrase, and allow automatic fill on page load** in the app. A page is filled only when it
+uses HTTPS, its form posts to the same site, and exactly one saved login matches. Otherwise the
+toolbar icon shows `!` and the popup says why.
+
+## In-page button
+
+Tick **Show a YeCrypt button in login fields** in the popup (the browser asks for access to sites once).
+A small button appears inside login fields; click it (or press the down arrow) to list the logins for
+the site and pick one. The menu never takes a passphrase, because the page's own scripts could read
+it: if the Master Lock passphrase or a key passphrase is needed, the popup opens for it.

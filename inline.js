@@ -1,0 +1,249 @@
+// Registered only after the person turned on "Show the YeCrypt button in login fields".
+// Puts a small button inside login fields; clicking it opens a menu of the logins for this site.
+//
+// The menu lives in a closed shadow root and only acts on trusted clicks. It never asks for a
+// passphrase: anything typed on a page can be read by that page's own scripts, so when the app needs
+// one the extension popup (a page the site cannot see) is opened instead.
+(() => {
+  const api = globalThis.browser ?? globalThis.chrome;
+  if (globalThis.__yecryptInlineInstalled) return;
+  globalThis.__yecryptInlineInstalled = true;
+  if (window.top !== window) return;
+
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    return r.width > 24 && r.height > 12 && s.visibility !== "hidden" && s.display !== "none" && !el.disabled && !el.readOnly;
+  };
+  const isOtp = (i) =>
+    i.autocomplete === "one-time-code" ||
+    /otp|2fa|totp|token|verification|security.?code|authenticator|mfa/i.test(`${i.name} ${i.id} ${i.placeholder} ${i.getAttribute("aria-label") ?? ""}`);
+  const looksLikeLogin = (i) =>
+    ["text", "email", "tel", ""].includes(i.type) &&
+    !isOtp(i) &&
+    /user|login|email|mail|account|identif|phone|telefone/i.test(`${i.name} ${i.id} ${i.autocomplete} ${i.placeholder} ${i.getAttribute("aria-label") ?? ""}`);
+
+  // A field is worth a button when it is a password field, a username-like field, or the text field
+  // right before a password field.
+  const isCandidate = (el) => {
+    if (!(el instanceof HTMLInputElement) || !visible(el)) return false;
+    if (el.type === "password") return true;
+    if (looksLikeLogin(el)) return true;
+    if (!["text", "email", "tel", ""].includes(el.type) || isOtp(el)) return false;
+    const all = [...document.querySelectorAll("input")].filter(visible);
+    const next = all[all.indexOf(el) + 1];
+    return !!next && next.type === "password";
+  };
+
+  // ───── the button and the menu ─────
+  const host = document.createElement("div");
+  host.style.cssText = "all:initial;position:fixed;z-index:2147483647;top:0;left:0;width:0;height:0;";
+  const root = host.attachShadow({ mode: "closed" });
+  const style = document.createElement("style");
+  style.textContent = `
+    * { box-sizing: border-box; font-family: system-ui, sans-serif; }
+    .btn { position: fixed; width: 22px; height: 22px; border-radius: 5px; border: 0; padding: 0; cursor: pointer;
+      background: transparent; display: none; align-items: center; justify-content: center; }
+    .btn.on { display: flex; }
+    .btn img { width: 22px; height: 22px; border-radius: 5px; display: block; }
+    .menu { position: fixed; min-width: 260px; max-width: 340px; background: #202022; color: #e4e4e7; border: 1px solid #3f3f46;
+      border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.5); padding: 6px; display: none; font-size: 13px; }
+    .menu.on { display: block; }
+    .head { padding: 4px 8px 6px; font-size: 11px; color: #a1a1aa; }
+    .item { display: block; width: 100%; text-align: left; background: transparent; border: 0; color: inherit; padding: 8px; border-radius: 7px; cursor: pointer; }
+    .item:hover { background: #2e2e32; }
+    .item b { display: block; font-weight: 600; }
+    .item span { display: block; font-size: 11px; color: #a1a1aa; }
+    .weak { color: #fbbf24 !important; }
+    .msg { padding: 8px; color: #d4d4d8; line-height: 1.4; }
+    .err { color: #fca5a5; }
+    .row { display: flex; gap: 6px; padding: 4px 8px 6px; }
+    .row button { flex: 1; padding: 7px; border-radius: 7px; border: 1px solid #3f3f46; background: #2e2e32; color: inherit; cursor: pointer; }
+  `;
+  const btn = document.createElement("button");
+  btn.className = "btn";
+  btn.type = "button";
+  btn.title = "YeCrypt";
+  // The YeCrypt app icon, embedded so no extension file has to be exposed to pages.
+  const img = document.createElement("img");
+  img.alt = "YeCrypt";
+  img.src = "data:image/png;base64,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";
+  btn.append(img);
+  const menu = document.createElement("div");
+  menu.className = "menu";
+  root.append(style, btn, menu);
+
+  let field = null;
+  let menuOpen = false;
+  let busy = false;
+
+  const place = () => {
+    if (!field || !field.isConnected) return hide();
+    const r = field.getBoundingClientRect();
+    btn.style.left = `${Math.max(0, r.right - 28)}px`;
+    btn.style.top = `${r.top + (r.height - 22) / 2}px`;
+    btn.classList.add("on");
+    if (menuOpen) {
+      menu.style.left = `${Math.min(r.left, innerWidth - 350)}px`;
+      menu.style.top = `${r.bottom + 4}px`;
+    }
+  };
+  const hide = () => {
+    btn.classList.remove("on");
+    closeMenu();
+    field = null;
+  };
+  const closeMenu = () => {
+    menuOpen = false;
+    menu.classList.remove("on");
+    menu.replaceChildren();
+  };
+
+  const show = (el) => {
+    if (!host.isConnected) document.documentElement.append(host);
+    field = el;
+    place();
+  };
+
+  document.addEventListener(
+    "focusin",
+    (e) => {
+      if (isCandidate(e.target)) show(e.target);
+      else if (!menuOpen) hide();
+    },
+    true,
+  );
+  document.addEventListener(
+    "focusout",
+    () => {
+      setTimeout(() => {
+        if (!menuOpen && !(document.activeElement && isCandidate(document.activeElement))) hide();
+      }, 150);
+    },
+    true,
+  );
+  addEventListener("scroll", () => field && place(), true);
+  addEventListener("resize", () => field && place());
+  // Close on a click anywhere outside our own button and menu.
+  document.addEventListener(
+    "mousedown",
+    (e) => {
+      if (menuOpen && !e.composedPath().includes(host)) closeMenu();
+    },
+    true,
+  );
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key === "Escape" && menuOpen) closeMenu();
+      if (e.key === "ArrowDown" && e.isTrusted && field && e.target === field && !menuOpen) {
+        e.preventDefault();
+        void openMenu();
+      }
+    },
+    true,
+  );
+
+  // The button must not steal focus from the field.
+  btn.addEventListener("mousedown", (e) => e.preventDefault());
+  btn.addEventListener("click", (e) => {
+    if (!e.isTrusted) return;
+    if (menuOpen) closeMenu();
+    else void openMenu();
+  });
+
+  // ───── menu content (everything from the app goes in with textContent) ─────
+  const text = (cls, t) => {
+    const d = document.createElement("div");
+    d.className = cls;
+    d.textContent = t;
+    return d;
+  };
+  const header = (t) => text("head", t);
+  const render = (...nodes) => {
+    menu.replaceChildren(...nodes);
+    menu.classList.add("on");
+    menuOpen = true;
+    place();
+  };
+
+  const ask = (message) =>
+    api.runtime.sendMessage(message).catch(() => ({ ok: false, error: "Could not reach the YeCrypt extension." }));
+
+  async function openMenu() {
+    if (!field || busy) return;
+    render(header("YeCrypt"), text("msg", "Looking for logins…"));
+    const res = await ask({ type: "inline-list" });
+    if (!menuOpen) return;
+    if (res?.need) return needsPopup(res);
+    if (!res?.ok) return render(header("YeCrypt"), text("msg err", res?.error ?? "Something went wrong."));
+    const logins = res.logins ?? [];
+    if (logins.length === 0) return render(header("YeCrypt"), text("msg", `No saved login matches ${res.host}.`));
+    const otp = res.otp ?? [];
+    const otpId = otp.length === 1 ? otp[0].id : undefined;
+    const items = logins.map((l) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "item";
+      b.addEventListener("mousedown", (e) => e.preventDefault());
+      const name = document.createElement("b");
+      name.textContent = l.service || "(no name)";
+      const sub = document.createElement("span");
+      sub.textContent = l.username || "no username";
+      if (l.kind === "name") {
+        sub.textContent += " · matched by name only";
+        sub.className = "weak";
+      }
+      b.append(name, sub);
+      b.addEventListener("click", (e) => {
+        if (e.isTrusted) void pick(l.id, otpId, {});
+      });
+      return b;
+    });
+    render(header(`Logins for ${res.host}`), ...items);
+  }
+
+  async function pick(entryId, otpId, extra) {
+    if (busy) return;
+    busy = true;
+    render(header("YeCrypt"), text("msg", "Filling…"));
+    const res = await ask({ type: "inline-fill", entryId, otpId, ...extra });
+    busy = false;
+    if (res?.ok) return closeMenu();
+    if (res?.need === "weak" || res?.need === "insecure") {
+      const yes = document.createElement("button");
+      yes.type = "button";
+      yes.textContent = "Fill anyway";
+      yes.addEventListener("click", (e) => {
+        if (e.isTrusted) void pick(entryId, otpId, { ...extra, [res.need === "weak" ? "weakOk" : "insecureOk"]: true });
+      });
+      const no = document.createElement("button");
+      no.type = "button";
+      no.textContent = "Cancel";
+      no.addEventListener("click", (e) => e.isTrusted && closeMenu());
+      const row = document.createElement("div");
+      row.className = "row";
+      row.append(yes, no);
+      return render(header("YeCrypt"), text("msg", res.error ?? ""), row);
+    }
+    if (res?.need) return needsPopup(res);
+    render(header("YeCrypt"), text("msg err", res?.error ?? "Something went wrong."));
+  }
+
+  // A passphrase is needed: never typed on the page. The popup takes it.
+  function needsPopup(res) {
+    void ask({ type: "inline-open-popup" });
+    render(
+      header("YeCrypt"),
+      text(
+        "msg",
+        res.need === "master"
+          ? "Confirm your Master Lock passphrase in the YeCrypt popup (toolbar button), then click here again."
+          : `Unlock the key “${res.keyLabel ?? ""}” in the YeCrypt popup (toolbar button), then click here again.`,
+      ),
+    );
+  }
+
+  // A field that is already focused when the script runs.
+  if (document.activeElement && isCandidate(document.activeElement)) show(document.activeElement);
+})();

@@ -1,0 +1,240 @@
+const api = globalThis.browser ?? globalThis.chrome;
+const hostEl = document.getElementById("host");
+const listEl = document.getElementById("list");
+const otpEl = document.getElementById("otp");
+const status = document.getElementById("status");
+
+let otpSelect = null;
+
+function say(text, cls = "") {
+  status.className = cls;
+  status.textContent = text;
+}
+
+const promptBox = document.getElementById("prompt");
+const promptText = document.getElementById("promptText");
+const promptInput = document.getElementById("promptInput");
+
+// Asks the person for something without leaving the browser. Resolves to the typed text (or true for
+// a plain confirmation), or null if they cancel.
+function askUser(text, { secret = true } = {}) {
+  return new Promise((resolve) => {
+    const searchEl = document.getElementById("search");
+    const searchWas = searchEl.hidden;
+    searchEl.hidden = true;
+    listEl.hidden = true;
+    otpEl.hidden = true;
+    promptBox.hidden = false;
+    promptText.textContent = text;
+    promptInput.hidden = !secret;
+    promptInput.value = "";
+    if (secret) promptInput.focus();
+    const done = (value) => {
+      promptBox.hidden = true;
+      listEl.hidden = false;
+      otpEl.hidden = false;
+      searchEl.hidden = searchWas;
+      promptInput.value = "";
+      resolve(value);
+    };
+    document.getElementById("promptOk").onclick = () => done(secret ? promptInput.value || null : true);
+    document.getElementById("promptCancel").onclick = () => done(null);
+    promptInput.onkeydown = (e) => {
+      if (e.key === "Enter") document.getElementById("promptOk").click();
+    };
+  });
+}
+
+// Everything from the app is shown with textContent, never as HTML.
+const COLORS = ["#67e8f9", "#a5b4fc", "#86efac", "#fcd34d", "#f9a8d4", "#fdba74", "#c4b5fd"];
+function avatar(name) {
+  const clean = (name || "?").replace(/^(https?:\/\/)?(www\.|sso\.)?/i, "");
+  const d = document.createElement("div");
+  d.className = "avatar";
+  d.textContent = (clean[0] || "?").toUpperCase();
+  let h = 0;
+  for (const ch of clean) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  d.style.background = COLORS[h % COLORS.length];
+  return d;
+}
+
+function loginButton(l) {
+  const b = document.createElement("button");
+  b.className = "login";
+  const meta = document.createElement("div");
+  meta.className = "meta";
+  const name = document.createElement("b");
+  name.textContent = l.service || "(no name)";
+  const sub = document.createElement("span");
+  sub.textContent = l.username || "no username";
+  meta.append(name, sub);
+  const chev = document.createElement("div");
+  chev.className = "chev";
+  chev.textContent = "›";
+  b.append(avatar(l.service), meta, chev);
+  b.dataset.q = `${l.service} ${l.username}`.toLowerCase();
+  b.addEventListener("click", () => fill(l.id));
+  return b;
+}
+
+// The app asks for what it needs, one thing at a time, and the popup supplies it and retries.
+async function fill(entryId) {
+  for (const b of document.querySelectorAll(".login")) b.disabled = true;
+  const choice = { type: "fill", entryId, otpId: otpSelect?.value || undefined };
+  say("Filling…");
+  try {
+    for (let step = 0; step < 6; step++) {
+      const res = await api.runtime.sendMessage(choice);
+      if (res?.ok) {
+        const f = res.filled ?? {};
+        const parts = [f.username && "username", f.password && "password", f.totp && "2FA code"].filter(Boolean);
+        say(parts.length ? `Filled ${parts.join(", ")}.` : "No login fields found on this page.", parts.length ? "ok" : "err");
+        break;
+      }
+      let answer = null;
+      if (res?.need === "master") answer = await askUser(res.error || "Enter your Master Lock passphrase.");
+      else if (res?.need === "key") answer = await askUser(`Passphrase of key “${res.keyLabel ?? ""}”.`);
+      else if (res?.need === "weak") answer = await askUser(`${res.error} Fill anyway?`, { secret: false });
+      else if (res?.need === "insecure") answer = await askUser(`${res.error} Fill anyway?`, { secret: false });
+      else {
+        say(res?.error ?? "Something went wrong.", "err");
+        break;
+      }
+      if (answer === null) {
+        say("Cancelled.");
+        break;
+      }
+      if (res.need === "master") choice.masterPass = answer;
+      if (res.need === "key") Object.assign(choice, { keyId: res.keyId, keyPass: answer });
+      if (res.need === "weak") choice.weakOk = true;
+      if (res.need === "insecure") choice.insecureOk = true;
+      say("Filling…");
+    }
+  } catch {
+    say("Could not reach the extension background.", "err");
+  }
+  delete choice.masterPass;
+  delete choice.keyPass;
+  for (const b of document.querySelectorAll(".login")) b.disabled = false;
+}
+
+async function load(extra = {}) {
+  let res;
+  try {
+    res = await api.runtime.sendMessage({ type: "list", ...extra });
+  } catch {
+    return say("Could not reach the extension background.", "err");
+  }
+  if (res?.need === "key") {
+    const pass = await askUser(`${res.error} Passphrase of key “${res.keyLabel ?? ""}”.`);
+    if (pass === null) return say("Cancelled.");
+    return load({ keyId: res.keyId, keyPass: pass });
+  }
+  if (!res?.ok) return say(res?.error ?? "Something went wrong.", "err");
+
+  hostEl.textContent = res.host ?? "";
+  const logins = res.logins ?? [];
+  if (logins.length === 0) {
+    return say(`No saved login matches ${res.host}.`);
+  }
+  say("");
+  // Logins saved for this address first; the ones that only matched by name are tucked away.
+  const strong = logins.filter((l) => l.kind !== "name");
+  const weak = logins.filter((l) => l.kind === "name");
+  if (strong.length > 0) {
+    const g = document.createElement("div");
+    g.className = "group";
+    g.textContent = `Saved for this site · ${strong.length}`;
+    listEl.append(g, ...strong.map(loginButton));
+  }
+  if (weak.length > 0) {
+    const d = document.createElement("details");
+    d.open = strong.length === 0;
+    const sm = document.createElement("summary");
+    sm.textContent = `${weak.length} matched by name only`;
+    d.append(sm, ...weak.map(loginButton));
+    listEl.append(d);
+  }
+  if (logins.length > 5) {
+    const search = document.getElementById("search");
+    search.hidden = false;
+    search.addEventListener("input", () => {
+      const t = search.value.trim().toLowerCase();
+      for (const b of listEl.querySelectorAll(".login")) b.hidden = t !== "" && !b.dataset.q.includes(t);
+      for (const d of listEl.querySelectorAll("details")) if (t) d.open = true;
+    });
+  }
+
+  const otp = res.otp ?? [];
+  if (otp.length > 0) {
+    const label = document.createElement("label");
+    label.className = "small";
+    label.textContent = "Also fill a 2FA code";
+    otpSelect = document.createElement("select");
+    const none = document.createElement("option");
+    none.value = "";
+    none.textContent = "No 2FA code";
+    otpSelect.append(none);
+    for (const o of otp) {
+      const opt = document.createElement("option");
+      opt.value = o.id;
+      opt.textContent = `${o.issuer}${o.account ? ` (${o.account})` : ""}`;
+      otpSelect.append(opt);
+    }
+    otpEl.append(label, otpSelect);
+  }
+}
+
+// A popup newer than the background worker would silently lose what the person types. The browser
+// only reloads the worker when the extension is reloaded, so say so instead of looping.
+async function start() {
+  let v = null;
+  try {
+    v = await api.runtime.sendMessage({ type: "version" });
+  } catch {}
+  if (!v || v.version < 5) {
+    return say("The extension is out of date. Open chrome://extensions (or about:debugging) and reload YeCrypt, then try again.", "err");
+  }
+  void load();
+}
+
+void start();
+
+// ───── switches for the page scripts ─────
+// Both need access to the sites you visit, which the browser asks for from the click.
+const SITES = ["https://*/*", "http://*/*"];
+const autoBox = document.getElementById("auto");
+const inlineBox = document.getElementById("inline");
+const autoNote = document.getElementById("autoNote");
+
+async function showAutoState() {
+  const st = await api.runtime.sendMessage({ type: "auto-state" });
+  autoBox.checked = !!st?.auto;
+  inlineBox.checked = !!st?.inline;
+  autoNote.textContent = st?.auto
+    ? st.why || "Pages with one matching login are filled as they load."
+    : "Both need access to the sites you visit. Off by default.";
+}
+
+function wire(box, which) {
+  box.addEventListener("change", async () => {
+    if (box.checked) {
+      // Must run straight from the click: the browser only asks while the person is acting.
+      const ok = await api.permissions.request({ origins: SITES });
+      if (!ok) {
+        box.checked = false;
+        return;
+      }
+    }
+    await api.runtime.sendMessage({ type: "auto-set", which, on: box.checked });
+    // Access to sites is only given up when neither switch needs it.
+    if (!autoBox.checked && !inlineBox.checked) {
+      await api.permissions.remove({ origins: SITES }).catch(() => undefined);
+    }
+    await showAutoState();
+  });
+}
+wire(autoBox, "auto");
+wire(inlineBox, "inline");
+
+void showAutoState();
