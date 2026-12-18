@@ -58,7 +58,7 @@ function avatar(name) {
   return d;
 }
 
-function loginButton(l) {
+function loginButton(l, onPick) {
   const b = document.createElement("button");
   b.className = "login";
   const meta = document.createElement("div");
@@ -73,14 +73,20 @@ function loginButton(l) {
   chev.textContent = "›";
   b.append(avatar(l.service), meta, chev);
   b.dataset.q = `${l.service} ${l.username}`.toLowerCase();
-  b.addEventListener("click", () => fill(l.id));
+  b.addEventListener("click", onPick ?? (() => fill(l.id)));
   return b;
 }
 
+function otpButton(o) {
+  return loginButton({ id: o.id, service: o.issuer, username: o.account }, () => fill(undefined, o.id));
+}
+
 // The app asks for what it needs, one thing at a time, and the popup supplies it and retries.
-async function fill(entryId) {
+async function fill(entryId, otpOnlyId) {
   for (const b of document.querySelectorAll(".login")) b.disabled = true;
-  const choice = { type: "fill", entryId, otpId: otpSelect?.value || undefined };
+  const choice = otpOnlyId
+    ? { type: "fill", otpOnly: true, otpId: otpOnlyId }
+    : { type: "fill", entryId, otpId: otpSelect?.value || undefined };
   say("Filling…");
   try {
     for (let step = 0; step < 6; step++) {
@@ -135,6 +141,15 @@ async function load(extra = {}) {
   hostEl.textContent = res.host ?? "";
   const logins = res.logins ?? [];
   if (logins.length === 0) {
+    // A 2FA page has no login to pick: offer the codes.
+    if ((res.otp ?? []).length > 0) {
+      say("");
+      const g = document.createElement("div");
+      g.className = "group";
+      g.textContent = "2FA codes for this site";
+      listEl.append(g, ...res.otp.map(otpButton));
+      return;
+    }
     return say(`No saved login matches ${res.host}.`);
   }
   say("");
@@ -145,14 +160,14 @@ async function load(extra = {}) {
     const g = document.createElement("div");
     g.className = "group";
     g.textContent = `Saved for this site · ${strong.length}`;
-    listEl.append(g, ...strong.map(loginButton));
+    listEl.append(g, ...strong.map((l) => loginButton(l)));
   }
   if (weak.length > 0) {
     const d = document.createElement("details");
     d.open = strong.length === 0;
     const sm = document.createElement("summary");
     sm.textContent = `${weak.length} matched by name only`;
-    d.append(sm, ...weak.map(loginButton));
+    d.append(sm, ...weak.map((l) => loginButton(l)));
     listEl.append(d);
   }
   if (logins.length > 5) {
@@ -192,7 +207,7 @@ async function start() {
   try {
     v = await api.runtime.sendMessage({ type: "version" });
   } catch {}
-  if (!v || v.version < 5) {
+  if (!v || v.version < 6) {
     return say("The extension is out of date. Open chrome://extensions (or about:debugging) and reload YeCrypt, then try again.", "err");
   }
   void load();

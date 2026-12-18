@@ -41,6 +41,7 @@ async function listTab(tab, extra = {}) {
     url: tab.url,
     keyId: typeof extra.keyId === "string" ? extra.keyId : undefined,
     keyPass: typeof extra.keyPass === "string" ? extra.keyPass : undefined,
+    otpOnly: extra.otpOnly === true,
   });
   return reply.ok ? { ...reply, host: hostOf(tab.url) } : reply;
 }
@@ -71,6 +72,7 @@ async function fillTab(tab, choice = {}) {
     keyId: typeof choice.keyId === "string" ? choice.keyId : undefined,
     keyPass: typeof choice.keyPass === "string" ? choice.keyPass : undefined,
     weakOk: choice.weakOk === true,
+    otpOnly: choice.otpOnly === true,
     insecureOk: choice.insecureOk === true,
   });
   if (reply.grant) await api.storage.session?.set({ grant: reply.grant }).catch(() => {});
@@ -104,7 +106,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   if (msg?.type === "version") {
-    sendResponse({ version: 5 });
+    sendResponse({ version: 6 });
     return false;
   }
   if (msg?.type === "ping") {
@@ -158,12 +160,13 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const { inline } = await api.storage.local.get("inline");
     if (!inline) return { ok: false, error: "The in-page button is off." };
     const tab = await api.tabs.get(sender.tab.id);
-    if (msg.type === "inline-list") return listTab(tab, {});
+    if (msg.type === "inline-list") return listTab(tab, { otpOnly: msg.otpOnly === true });
     if (msg.type === "inline-fill") {
       // Only these choices; no passphrases ever come from a page.
       return fillTab(tab, {
         entryId: msg.entryId,
         otpId: msg.otpId,
+        otpOnly: msg.otpOnly === true,
         weakOk: msg.weakOk === true,
         insecureOk: msg.insecureOk === true,
       });

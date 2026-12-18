@@ -57,7 +57,13 @@
       done.password = true;
     }
     if (msg.totp) {
-      const otp = findOtp();
+      // A code-only page may not label its field: then use the one the person is in.
+      const active = document.activeElement;
+      const focused =
+        !msg.username && !msg.password && active instanceof HTMLInputElement && visible(active) && ["text", "number", "tel", ""].includes(active.type)
+          ? active
+          : null;
+      const otp = findOtp() ?? focused;
       if (otp) {
         setValue(otp, msg.totp);
         done.totp = true;

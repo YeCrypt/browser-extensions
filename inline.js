@@ -23,10 +23,14 @@
     !isOtp(i) &&
     /user|login|email|mail|account|identif|phone|telefone/i.test(`${i.name} ${i.id} ${i.autocomplete} ${i.placeholder} ${i.getAttribute("aria-label") ?? ""}`);
 
+  // A field that takes a one-time code (2FA).
+  const isCodeField = (i) => ["text", "number", "tel", ""].includes(i.type) && isOtp(i);
+
   // A field is worth a button when it is a password field, a username-like field, or the text field
   // right before a password field.
   const isCandidate = (el) => {
     if (!(el instanceof HTMLInputElement) || !visible(el)) return false;
+    if (isCodeField(el)) return true;
     if (el.type === "password") return true;
     if (looksLikeLogin(el)) return true;
     if (!["text", "email", "tel", ""].includes(el.type) || isOtp(el)) return false;
@@ -173,13 +177,33 @@
   async function openMenu() {
     if (!field || busy) return;
     render(header("YeCrypt"), text("msg", "Looking for logins…"));
-    const res = await ask({ type: "inline-list" });
+    const codeMode = isCodeField(field);
+    const res = await ask({ type: "inline-list", otpOnly: codeMode });
     if (!menuOpen) return;
     if (res?.need) return needsPopup(res);
     if (!res?.ok) return render(header("YeCrypt"), text("msg err", res?.error ?? "Something went wrong."));
     const logins = res.logins ?? [];
-    if (logins.length === 0) return render(header("YeCrypt"), text("msg", `No saved login matches ${res.host}.`));
     const otp = res.otp ?? [];
+    if (codeMode) {
+      if (otp.length === 0) return render(header("YeCrypt"), text("msg", `No 2FA account matches ${res.host}.`));
+      const codes = otp.map((o) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "item";
+        b.addEventListener("mousedown", (e) => e.preventDefault());
+        const name = document.createElement("b");
+        name.textContent = o.issuer || "(no name)";
+        const sub = document.createElement("span");
+        sub.textContent = o.account || "2FA code";
+        b.append(name, sub);
+        b.addEventListener("click", (e) => {
+          if (e.isTrusted) void pick(undefined, o.id, { otpOnly: true });
+        });
+        return b;
+      });
+      return render(header(`2FA codes for ${res.host}`), ...codes);
+    }
+    if (logins.length === 0) return render(header("YeCrypt"), text("msg", `No saved login matches ${res.host}.`));
     const otpId = otp.length === 1 ? otp[0].id : undefined;
     const items = logins.map((l) => {
       const b = document.createElement("button");
