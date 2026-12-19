@@ -58,6 +58,12 @@
       .sessionRow select { flex: 1; padding: 5px 6px; font-size: 11px; }
       .sessionRow button { flex: none; padding: 5px 9px; border-radius: 8px; border: 1px solid #27272a; background: #0f0f14; color: #d4d4d8; font-size: 11px; cursor: pointer; }
       .sessionRow button:hover { border-color: #22d3ee; }
+      #saveBox { margin-top: 10px; border: 1px solid #1c1c22; border-radius: 10px; padding: 8px 10px; }
+      #saveBox summary { cursor: pointer; font-size: 12px; color: #d4d4d8; }
+      .saveForm { display: grid; gap: 6px; margin-top: 8px; }
+      .saveForm input { width: 100%; padding: 7px; border-radius: 8px; border: 1px solid #27272a; background: #0f0f14; color: inherit; }
+      .pwRow { display: flex; gap: 6px; }
+      .pwRow button { flex: none; }
       #autoNote { margin-top: 4px; font-size: 10.5px; color: #71717a; line-height: 1.4; }
     </style>
   </head>
@@ -70,11 +76,24 @@
       <div id="prompt" hidden>
         <p id="promptText"></p>
         <input id="promptInput" type="password" autocomplete="off" />
+        <select id="promptSelect" hidden></select>
         <div class="row"><button id="promptOk" class="link">Continue</button><button id="promptCancel" class="ghost">Cancel</button></div>
       </div>
       <input id="search" type="search" placeholder="Search logins" hidden />
       <div id="list"></div>
       <div id="otp"></div>
+      <details id="saveBox">
+        <summary>Save a login for this site</summary>
+        <div class="saveForm">
+          <input id="saveService" type="text" placeholder="Name (optional)" autocomplete="off" />
+          <input id="saveUser" type="text" placeholder="Username or email" autocomplete="off" />
+          <div class="pwRow">
+            <input id="savePass" type="password" placeholder="Password" autocomplete="off" />
+            <button id="saveShow" type="button" class="ghost">Show</button>
+          </div>
+          <button id="saveBtn" type="button" class="link">Save</button>
+        </div>
+      </details>
       <div id="status">Looking for logins…</div>
     </main>
     <footer>

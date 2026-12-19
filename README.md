@@ -4,6 +4,15 @@ Fills logins and 2FA codes from the YeCrypt desktop app. The extension never rea
 the app, and only the login you pick comes back. Everything you are asked (Master Lock passphrase, key
 passphrase, "fill anyway?") is asked in the popup, so you never leave the browser.
 
+## Saving logins
+
+Open the popup on a site and use **Save a login for this site**: name (optional), username or email,
+password. If the site already has a login with that username, the popup asks before replacing its
+password. With the in-page button switched on, the extension also remembers (in memory only) what you
+typed when you submit a login or sign-up form; the toolbar icon shows `+` and the popup offers it,
+ready to save. Nothing is sent to YeCrypt until you press **Save**. Saving is not available while the
+decoy vault is active.
+
 ## Independent of the app
 
 The native host (`yec-bridge`) opens the vault files itself, so the YeCrypt window can be closed, and

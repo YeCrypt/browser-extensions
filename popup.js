@@ -17,7 +17,7 @@ const promptInput = document.getElementById("promptInput");
 
 // Asks the person for something without leaving the browser. Resolves to the typed text (or true for
 // a plain confirmation), or null if they cancel.
-function askUser(text, { secret = true } = {}) {
+function askUser(text, { secret = true, options = null } = {}) {
   return new Promise((resolve) => {
     const searchEl = document.getElementById("search");
     const searchWas = searchEl.hidden;
@@ -26,18 +26,31 @@ function askUser(text, { secret = true } = {}) {
     otpEl.hidden = true;
     promptBox.hidden = false;
     promptText.textContent = text;
-    promptInput.hidden = !secret;
+    const sel = document.getElementById("promptSelect");
+    sel.hidden = !options;
+    if (options) {
+      sel.replaceChildren(
+        ...options.map((o) => {
+          const e = document.createElement("option");
+          e.value = o.id;
+          e.textContent = o.label;
+          return e;
+        }),
+      );
+    }
+    promptInput.hidden = !secret || !!options;
     promptInput.value = "";
-    if (secret) promptInput.focus();
+    if (secret && !options) promptInput.focus();
     const done = (value) => {
       promptBox.hidden = true;
+      sel.hidden = true;
       listEl.hidden = false;
       otpEl.hidden = false;
       searchEl.hidden = searchWas;
       promptInput.value = "";
       resolve(value);
     };
-    document.getElementById("promptOk").onclick = () => done(secret ? promptInput.value || null : true);
+    document.getElementById("promptOk").onclick = () => done(options ? sel.value : secret ? promptInput.value || null : true);
     document.getElementById("promptCancel").onclick = () => done(null);
     promptInput.onkeydown = (e) => {
       if (e.key === "Enter") document.getElementById("promptOk").click();
@@ -212,10 +225,10 @@ async function start() {
   try {
     v = await api.runtime.sendMessage({ type: "version" });
   } catch {}
-  if (!v || v.version < 7) {
+  if (!v || v.version < 8) {
     return say("The extension is out of date. Open chrome://extensions (or about:debugging) and reload YeCrypt, then try again.", "err");
   }
-  void load();
+  void load().then(() => offerCapture());
 }
 
 void start();
@@ -274,4 +287,70 @@ document.getElementById("lockNow")?.addEventListener("click", async () => {
   listEl.replaceChildren();
   otpEl.replaceChildren();
   say("Locked. Close and reopen this popup to unlock again.", "ok");
+});
+
+// ───── save a login ─────
+const saveBox = document.getElementById("saveBox");
+const saveBtn = document.getElementById("saveBtn");
+const savePass = document.getElementById("savePass");
+document.getElementById("saveShow").addEventListener("click", (e) => {
+  savePass.type = savePass.type === "password" ? "text" : "password";
+  e.target.textContent = savePass.type === "password" ? "Show" : "Hide";
+});
+
+// What was typed on the page when its form was submitted is offered here, ready to save.
+async function offerCapture() {
+  const cap = await api.runtime.sendMessage({ type: "capture-get" }).catch(() => ({}));
+  if (!cap?.password) return;
+  document.getElementById("saveUser").value = cap.username ?? "";
+  savePass.value = cap.password;
+  saveBox.open = true;
+  say("Login captured from this page. Press Save to keep it in YeCrypt.");
+}
+
+saveBtn.addEventListener("click", async () => {
+  const msg = {
+    type: "save",
+    service: document.getElementById("saveService").value.trim(),
+    username: document.getElementById("saveUser").value.trim(),
+    password: savePass.value,
+  };
+  if (!msg.password) return say("Enter a password.", "err");
+  saveBtn.disabled = true;
+  say("Saving…");
+  try {
+    for (let step = 0; step < 7; step++) {
+      const res = await api.runtime.sendMessage(msg);
+      if (res?.ok) {
+        say(res.unchanged ? "Already saved with this password." : res.updated ? "Password updated." : "Login saved.", "ok");
+        savePass.value = "";
+        void api.runtime.sendMessage({ type: "capture-clear" });
+        break;
+      }
+      let answer = null;
+      if (res?.need === "master") answer = await askUser(res.error || "Enter your Master Lock passphrase.");
+      else if (res?.need === "key") answer = await askUser(`Passphrase of key “${res.keyLabel ?? ""}”.`);
+      else if (res?.need === "pickKey") answer = await askUser(res.error, { options: res.keys });
+      else if (res?.need === "overwrite" || res?.need === "insecure") answer = await askUser(res.error, { secret: false });
+      else {
+        say(res?.error ?? "Something went wrong.", "err");
+        break;
+      }
+      if (answer === null) {
+        say("Cancelled.");
+        break;
+      }
+      if (res.need === "master") msg.masterPass = answer;
+      if (res.need === "key") Object.assign(msg, { keyId: res.keyId, keyPass: answer });
+      if (res.need === "pickKey") msg.keyId = answer;
+      if (res.need === "overwrite") msg.overwrite = true;
+      if (res.need === "insecure") msg.insecureOk = true;
+      say("Saving…");
+    }
+  } catch {
+    say("Could not reach the extension background.", "err");
+  }
+  delete msg.masterPass;
+  delete msg.keyPass;
+  saveBtn.disabled = false;
 });

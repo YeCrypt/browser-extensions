@@ -272,4 +272,28 @@
 
   // A field that is already focused when the script runs.
   if (document.activeElement && isCandidate(document.activeElement)) show(document.activeElement);
+
+  // ───── remember what was typed, so the popup can offer to save it ─────
+  // Only read when a form is submitted by the person (trusted events). It goes to the extension's
+  // background, which keeps it in memory until the popup saves or discards it.
+  const capture = () => {
+    const all = [...document.querySelectorAll("input")].filter(visible);
+    const pw = all.find((i) => i.type === "password" && i.value);
+    if (!pw) return;
+    const before = all
+      .slice(0, all.indexOf(pw))
+      .reverse()
+      .find((i) => ["text", "email", "tel", ""].includes(i.type) && i.value);
+    api.runtime.sendMessage({ type: "inline-capture", username: before?.value ?? "", password: pw.value }).catch(() => {});
+  };
+  document.addEventListener("submit", (e) => e.isTrusted && capture(), true);
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (!e.isTrusted) return;
+      const b = e.target instanceof Element ? e.target.closest("button, input[type=submit]") : null;
+      if (b && (b.type === "submit" || b.form)) capture();
+    },
+    true,
+  );
 })();

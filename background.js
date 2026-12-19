@@ -141,8 +141,53 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     fillActiveTab(msg).then(sendResponse);
     return true;
   }
+  // Save a login typed on this site (the popup's form, or what was captured from the page).
+  if (msg?.type === "save") {
+    (async () => {
+      const tab = await activeTab();
+      if (!tab?.url || !hostOf(tab.url)) return { ok: false, error: "This page can't be saved." };
+      const str = (v) => (typeof v === "string" ? v : undefined);
+      const reply = await ask({
+        op: "save",
+        url: tab.url,
+        service: str(msg.service),
+        username: str(msg.username),
+        password: str(msg.password),
+        masterPass: str(msg.masterPass),
+        keyId: str(msg.keyId),
+        keyPass: str(msg.keyPass),
+        overwrite: msg.overwrite === true,
+        insecureOk: msg.insecureOk === true,
+      });
+      if (reply.ok) await api.storage.session?.remove(`cap:${tab.id}`).catch(() => {});
+      if (reply.ok && tab.id) await api.action.setBadgeText({ tabId: tab.id, text: "" }).catch(() => {});
+      return reply;
+    })().then(sendResponse);
+    return true;
+  }
+  if (msg?.type === "capture-get") {
+    (async () => {
+      const tab = await activeTab();
+      const key = `cap:${tab?.id}`;
+      const cap = (await api.storage.session?.get(key))?.[key];
+      const fresh = cap && Date.now() - cap.at < 10 * 60 * 1000 && cap.host === hostOf(tab.url ?? "");
+      return fresh ? { username: cap.username, password: cap.password } : {};
+    })().then(sendResponse);
+    return true;
+  }
+  if (msg?.type === "capture-clear") {
+    (async () => {
+      const tab = await activeTab();
+      if (tab?.id) {
+        await api.storage.session?.remove(`cap:${tab.id}`).catch(() => {});
+        await api.action.setBadgeText({ tabId: tab.id, text: "" }).catch(() => {});
+      }
+      return { ok: true };
+    })().then(sendResponse);
+    return true;
+  }
   if (msg?.type === "version") {
-    sendResponse({ version: 7 });
+    sendResponse({ version: 8 });
     return false;
   }
   if (msg?.type === "ping") {
@@ -202,6 +247,25 @@ async function applyAutoSetting() {
 
 api.runtime.onInstalled.addListener(() => void applyAutoSetting());
 api.runtime.onStartup.addListener(() => void applyAutoSetting());
+
+// What was typed when a form was submitted, remembered (in memory only) so the popup can offer to save
+// it. Nothing is sent to the app until the person presses Save in the popup.
+api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg?.type !== "inline-capture" || sender.id !== api.runtime.id || !sender.tab?.id) return false;
+  (async () => {
+    const { inline } = await api.storage.local.get("inline");
+    const host = hostOf(sender.tab.url ?? "");
+    const ok = (v, max) => typeof v === "string" && v.length > 0 && v.length <= max;
+    if (!inline || !host || !ok(msg.password, 4096)) return { ok: false };
+    await api.storage.session?.set({
+      [`cap:${sender.tab.id}`]: { host, username: ok(msg.username, 320) ? msg.username : "", password: msg.password, at: Date.now() },
+    });
+    await api.action.setBadgeText({ tabId: sender.tab.id, text: "+" }).catch(() => {});
+    await api.action.setBadgeBackgroundColor({ tabId: sender.tab.id, color: "#22c55e" }).catch(() => {});
+    return { ok: true };
+  })().then(sendResponse);
+  return true;
+});
 
 // The in-page button. Messages come from our own content script; the tab address is the browser's.
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -272,3 +336,5 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   return false;
 });
+
+api.tabs.onRemoved.addListener((tabId) => void api.storage.session?.remove(`cap:${tabId}`).catch(() => {}));
