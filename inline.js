@@ -18,25 +18,18 @@
   const isOtp = (i) =>
     i.autocomplete === "one-time-code" ||
     /otp|2fa|totp|token|verification|security.?code|authenticator|mfa/i.test(`${i.name} ${i.id} ${i.placeholder} ${i.getAttribute("aria-label") ?? ""}`);
-  const looksLikeLogin = (i) =>
-    ["text", "email", "tel", ""].includes(i.type) &&
-    !isOtp(i) &&
-    /user|login|email|mail|account|identif|phone|telefone/i.test(`${i.name} ${i.id} ${i.autocomplete} ${i.placeholder} ${i.getAttribute("aria-label") ?? ""}`);
+  // A text input that only takes digits (numeric keyboard, digit pattern or a code-like name).
+  const numericText = (i) =>
+    ["text", ""].includes(i.type) &&
+    (/^(numeric|decimal)$/i.test(i.inputMode || "") || /\\d|0-9|\[0-9\]/.test(i.pattern || "") || isOtp(i));
 
-  // A field that takes a one-time code (2FA).
-  const isCodeField = (i) => ["text", "number", "tel", ""].includes(i.type) && isOtp(i);
+  // A field that takes a one-time code (2FA): number input or numeric-filtered text input.
+  const isCodeField = (i) => i.type === "number" || numericText(i);
 
-  // A field is worth a button when it is a password field, a username-like field, or the text field
-  // right before a password field.
+  // The button shows only on password, number and (digit-filtered) text inputs.
   const isCandidate = (el) => {
     if (!(el instanceof HTMLInputElement) || !visible(el)) return false;
-    if (isCodeField(el)) return true;
-    if (el.type === "password") return true;
-    if (looksLikeLogin(el)) return true;
-    if (!["text", "email", "tel", ""].includes(el.type) || isOtp(el)) return false;
-    const all = [...document.querySelectorAll("input")].filter(visible);
-    const next = all[all.indexOf(el) + 1];
-    return !!next && next.type === "password";
+    return el.type === "password" || isCodeField(el);
   };
 
   // ───── the button and the menu ─────
