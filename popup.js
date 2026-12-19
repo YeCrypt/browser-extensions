@@ -1,10 +1,45 @@
 const api = globalThis.browser ?? globalThis.chrome;
 const hostEl = document.getElementById("host");
 const listEl = document.getElementById("list");
-const otpEl = document.getElementById("otp");
 const status = document.getElementById("status");
+const panelsEl = document.getElementById("panels");
+const mfaListEl = document.getElementById("mfaList");
 
-let otpSelect = null;
+// ───── side tabs ─────
+const TABS = ["logins", "save", "mfa", "generate", "settings"];
+function showTab(name) {
+  for (const t of TABS) {
+    const on = t === name;
+    const btn = document.getElementById(`tab-${t}`);
+    btn.setAttribute("aria-selected", String(on));
+    btn.tabIndex = on ? 0 : -1;
+    document.getElementById(`pane-${t}`).hidden = !on;
+  }
+  if (name === "generate" && !genPw.textContent) regenerate();
+}
+function setBadge(id, n) {
+  const el = document.getElementById(id);
+  el.textContent = String(n);
+  el.hidden = !(n > 0);
+}
+for (const t of TABS) {
+  document.getElementById(`tab-${t}`).addEventListener("click", () => showTab(t));
+}
+document.querySelector("nav").addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  const cur = TABS.findIndex((t) => document.getElementById(`tab-${t}`).getAttribute("aria-selected") === "true");
+  const next = TABS[(cur + (e.key === "ArrowDown" ? 1 : TABS.length - 1)) % TABS.length];
+  showTab(next);
+  document.getElementById(`tab-${next}`).focus();
+  e.preventDefault();
+});
+
+function emptyNote(text) {
+  const d = document.createElement("div");
+  d.className = "empty";
+  d.textContent = text;
+  return d;
+}
 
 // A page that looks like a site you have a login for, but is not it: likely a fake.
 function warnLookalike(sites) {
@@ -41,11 +76,8 @@ const promptInput = document.getElementById("promptInput");
 // a plain confirmation), or null if they cancel.
 function askUser(text, { secret = true, options = null } = {}) {
   return new Promise((resolve) => {
-    const searchEl = document.getElementById("search");
-    const searchWas = searchEl.hidden;
-    searchEl.hidden = true;
-    listEl.hidden = true;
-    otpEl.hidden = true;
+    // The question takes the place of the tab content until it is answered.
+    panelsEl.hidden = true;
     promptBox.hidden = false;
     promptText.textContent = text;
     const sel = document.getElementById("promptSelect");
@@ -66,9 +98,7 @@ function askUser(text, { secret = true, options = null } = {}) {
     const done = (value) => {
       promptBox.hidden = true;
       sel.hidden = true;
-      listEl.hidden = false;
-      otpEl.hidden = false;
-      searchEl.hidden = searchWas;
+      panelsEl.hidden = false;
       promptInput.value = "";
       resolve(value);
     };
@@ -121,7 +151,7 @@ async function fill(entryId, otpOnlyId) {
   for (const b of document.querySelectorAll(".login")) b.disabled = true;
   const choice = otpOnlyId
     ? { type: "fill", otpOnly: true, otpId: otpOnlyId }
-    : { type: "fill", entryId, otpId: otpSelect?.value || undefined };
+    : { type: "fill", entryId };
   say("Filling…");
   try {
     for (let step = 0; step < 6; step++) {
@@ -180,18 +210,28 @@ async function load(extra = {}) {
 
   hostEl.textContent = res.host ?? "";
   const logins = res.logins ?? [];
+  // The 2FA codes for this site live in their own tab.
+  const otpAll = res.otp ?? [];
+  setBadge("badgeLogins", logins.length);
+  setBadge("badgeMfa", otpAll.length);
+  if (otpAll.length > 0) {
+    const g = document.createElement("div");
+    g.className = "group";
+    g.textContent = "Fill only the 2FA code";
+    mfaListEl.append(g, ...otpAll.map(otpButton));
+  } else {
+    mfaListEl.append(emptyNote(`No 2FA codes saved for ${res.host ?? "this site"}.`));
+  }
   if (logins.length === 0) {
-    // A 2FA page has no login to pick: offer the codes.
-    if ((res.otp ?? []).length > 0) {
+    // A 2FA page has no login to pick: open the codes.
+    listEl.append(emptyNote(`No saved login matches ${res.host}.`));
+    if (otpAll.length > 0) {
       say("");
-      const g = document.createElement("div");
-      g.className = "group";
-      g.textContent = "2FA codes for this site";
-      listEl.append(g, ...res.otp.map(otpButton));
+      showTab("mfa");
       return;
     }
     warnLookalike(res.lookalike);
-    return say(`No saved login matches ${res.host}.`);
+    return say("");
   }
   say("");
   // Logins saved for this address first; the ones that only matched by name are tucked away.
@@ -219,25 +259,6 @@ async function load(extra = {}) {
       for (const b of listEl.querySelectorAll(".login")) b.hidden = t !== "" && !b.dataset.q.includes(t);
       for (const d of listEl.querySelectorAll("details")) if (t) d.open = true;
     });
-  }
-
-  const otp = res.otp ?? [];
-  if (otp.length > 0) {
-    const label = document.createElement("label");
-    label.className = "small";
-    label.textContent = "Also fill a 2FA code";
-    otpSelect = document.createElement("select");
-    const none = document.createElement("option");
-    none.value = "";
-    none.textContent = "No 2FA code";
-    otpSelect.append(none);
-    for (const o of otp) {
-      const opt = document.createElement("option");
-      opt.value = o.id;
-      opt.textContent = `${o.issuer}${o.account ? ` (${o.account})` : ""}`;
-      otpSelect.append(opt);
-    }
-    otpEl.append(label, otpSelect);
   }
 }
 
@@ -311,12 +332,15 @@ sessionEl?.addEventListener("change", () => {
 document.getElementById("lockNow")?.addEventListener("click", async () => {
   await api.runtime.sendMessage({ type: "lock" });
   listEl.replaceChildren();
-  otpEl.replaceChildren();
+  mfaListEl.replaceChildren();
+  setBadge("badgeLogins", 0);
+  setBadge("badgeMfa", 0);
+  showTab("logins");
   say("Locked. Close and reopen this popup to unlock again.", "ok");
 });
 
 // ───── save a login ─────
-const saveBox = document.getElementById("saveBox");
+const saveTitle = document.getElementById("saveTitle");
 const saveBtn = document.getElementById("saveBtn");
 const savePass = document.getElementById("savePass");
 document.getElementById("saveShow").addEventListener("click", (e) => {
@@ -339,19 +363,22 @@ async function offerCapture() {
   document.getElementById("saveService").value = nameFromHost(cap.host);
   document.getElementById("saveUser").value = cap.username ?? "";
   savePass.value = cap.password;
-  saveBox.querySelector("summary").textContent = "Save this login?";
+  saveTitle.textContent = "Save this login?";
   saveBtn.textContent = "Confirm and save";
-  promptBox.after(saveBox);
-  saveBox.open = true;
+  showTab("save");
   const discard = document.getElementById("saveDiscard");
   discard.hidden = false;
   discard.onclick = async () => {
     await api.runtime.sendMessage({ type: "capture-clear" });
     savePass.value = "";
-    saveBox.open = false;
+    saveTitle.textContent = "Save a login for this site";
+    saveBtn.textContent = "Save";
+    setBadge("badgeSave", 0);
     discard.hidden = true;
+    showTab("logins");
     say("");
   };
+  setBadge("badgeSave", 1);
 }
 
 saveBtn.addEventListener("click", async () => {
@@ -372,6 +399,9 @@ saveBtn.addEventListener("click", async () => {
         savePass.value = "";
         void api.runtime.sendMessage({ type: "capture-clear" });
         document.getElementById("saveDiscard").hidden = true;
+        saveTitle.textContent = "Save a login for this site";
+        saveBtn.textContent = "Save";
+        setBadge("badgeSave", 0);
         break;
       }
       let answer = null;
@@ -400,4 +430,65 @@ saveBtn.addEventListener("click", async () => {
   delete msg.masterPass;
   delete msg.keyPass;
   saveBtn.disabled = false;
+});
+
+// ───── password generator ─────
+// Made here with the browser's own random source; nothing is sent to the app. Same character sets as
+// the sign-up button on pages (inline.js), minus look-alike characters.
+const GEN_SETS = ["abcdefghijkmnopqrstuvwxyz", "ABCDEFGHJKLMNPQRSTUVWXYZ", "23456789", "!@#$%&*-_+=?"];
+const genPw = document.getElementById("genPw");
+const genLen = document.getElementById("genLen");
+const genBits = document.getElementById("genBits");
+const genChecks = [...document.querySelectorAll("[data-set]")];
+
+// A uniform pick from 0..n-1 (rejection sampling, so no modulo bias).
+function randBelow(n) {
+  const limit = Math.floor(0x100000000 / n) * n;
+  const buf = new Uint32Array(1);
+  do crypto.getRandomValues(buf);
+  while (buf[0] >= limit);
+  return buf[0] % n;
+}
+
+function regenerate() {
+  const sets = genChecks.filter((c) => c.checked).map((c) => GEN_SETS[Number(c.dataset.set)]);
+  const len = Math.max(sets.length, Number(genLen.value));
+  const all = sets.join("");
+  // One of each chosen kind first, so a site's "needs a digit and a symbol" rule always passes.
+  const out = sets.map((s) => s[randBelow(s.length)]);
+  while (out.length < len) out.push(all[randBelow(all.length)]);
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = randBelow(i + 1);
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  genPw.textContent = out.join("");
+  genBits.textContent = `About ${Math.round(len * Math.log2(all.length))} bits of strength`;
+}
+
+genLen.addEventListener("input", () => {
+  document.getElementById("genLenOut").textContent = genLen.value;
+  regenerate();
+});
+for (const c of genChecks) {
+  c.addEventListener("change", () => {
+    // At least one kind of character must stay on.
+    if (!genChecks.some((x) => x.checked)) c.checked = true;
+    regenerate();
+  });
+}
+document.getElementById("genRefresh").addEventListener("click", regenerate);
+document.getElementById("genCopy").addEventListener("click", (e) => {
+  const b = e.currentTarget;
+  navigator.clipboard.writeText(genPw.textContent).then(
+    () => {
+      b.textContent = "Copied";
+      setTimeout(() => (b.textContent = "Copy"), 1500);
+    },
+    () => say("Could not copy to the clipboard.", "err"),
+  );
+});
+document.getElementById("genUse").addEventListener("click", () => {
+  savePass.value = genPw.textContent;
+  showTab("save");
+  say("Password added to the Save form.", "ok");
 });

@@ -5,23 +5,40 @@
     <style>
       * { box-sizing: border-box; }
       [hidden] { display: none !important; }
-      body { width: 340px; margin: 0; background: #09090d; color: #e4e4e7; font: 13px system-ui, sans-serif; }
-      header { display: flex; align-items: center; gap: 10px; padding: 14px 14px 12px; border-bottom: 1px solid #1c1c22;
+      body { width: 430px; margin: 0; background: #09090d; color: #e4e4e7; font: 13px system-ui, sans-serif; }
+      header { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid #1c1c22;
         background: radial-gradient(120% 140% at 0% 0%, rgba(34,211,238,.12), transparent 60%); }
       header img { width: 30px; height: 30px; border-radius: 8px; }
       h1 { font-size: 14px; margin: 0; letter-spacing: .2px; }
-      #host { margin-top: 2px; color: #67e8f9; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 250px; }
-      main { padding: 12px 14px 4px; }
+      #host { margin-top: 2px; color: #67e8f9; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 320px; }
       p { margin: 0 0 10px; color: #a1a1aa; font-size: 12px; line-height: 1.4; }
+      h2 { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: #f4f4f5; }
 
+      /* ───── side tabs ───── */
+      .shell { display: flex; height: 430px; }
+      nav { flex: none; width: 74px; display: flex; flex-direction: column; gap: 4px; padding: 10px 6px; border-right: 1px solid #1c1c22; background: #0b0b10; }
+      .tab { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 9px 2px 7px; border: 0; border-radius: 10px;
+        background: transparent; color: #8b8b95; font: inherit; font-size: 10.5px; cursor: pointer; transition: background .12s, color .12s; }
+      .tab svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+      .tab:hover { background: #14141b; color: #d4d4d8; }
+      .tab:focus-visible { outline: 2px solid #22d3ee; outline-offset: 1px; }
+      .tab[aria-selected="true"] { background: #12161d; color: #67e8f9; }
+      .tab[aria-selected="true"]::before { content: ""; position: absolute; left: -6px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0;
+        background: linear-gradient(180deg, #22d3ee, #6366f1); }
+      .badge { position: absolute; top: 3px; right: 8px; min-width: 16px; padding: 1px 4px; border-radius: 999px; background: #22d3ee; color: #04141a;
+        font-size: 9.5px; font-weight: 700; line-height: 14px; text-align: center; }
+      .spacer { flex: 1; }
+      .content { flex: 1; min-width: 0; padding: 12px 14px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #3f3f46 transparent; }
+
+      /* ───── logins / 2FA ───── */
       #search { width: 100%; padding: 8px 10px; margin-bottom: 8px; border-radius: 10px; border: 1px solid #27272a; background: #0f0f14; color: inherit; outline: none; }
       #search:focus { border-color: #22d3ee; }
-      #list { max-height: 270px; overflow-y: auto; margin: 0 -6px; padding: 0 6px; scrollbar-width: thin; scrollbar-color: #3f3f46 transparent; }
-      .group { margin: 6px 0 4px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: #71717a; }
+      .group { margin: 6px 0 6px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: #71717a; }
       details { margin-top: 6px; }
       summary { cursor: pointer; font-size: 11px; color: #fcd34d; padding: 6px 2px; list-style: none; }
       summary::before { content: "▸ "; }
       details[open] summary::before { content: "▾ "; }
+      .empty { padding: 22px 8px; text-align: center; color: #71717a; font-size: 12px; line-height: 1.5; }
 
       .login { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; margin-bottom: 6px; padding: 8px 10px;
         border: 1px solid #1f1f26; border-radius: 12px; background: #101016; color: inherit; cursor: pointer; transition: border-color .12s, background .12s; }
@@ -35,35 +52,47 @@
       .chev { flex: none; color: #52525b; font-size: 16px; }
       .login:hover .chev { color: #22d3ee; }
 
-      label.small { display: block; margin: 8px 0 4px; font-size: 11px; color: #a1a1aa; }
+      label.small { display: block; margin: 10px 0 4px; font-size: 11px; color: #a1a1aa; }
       select { width: 100%; padding: 7px; border-radius: 8px; border: 1px solid #27272a; background: #0f0f14; color: inherit; }
       .link { flex: 1; padding: 9px; border: 0; border-radius: 10px; font-weight: 600; cursor: pointer; color: #000; background: linear-gradient(90deg, #22d3ee, #6366f1); }
+      .link:disabled { opacity: .6; cursor: default; }
       .ghost { padding: 9px 14px; border: 1px solid #27272a; border-radius: 10px; background: transparent; color: inherit; cursor: pointer; }
-      #prompt { padding: 12px; border: 1px solid #27272a; border-radius: 12px; background: #101016; margin-bottom: 8px; }
+      .ghost:hover { border-color: #22d3ee; }
+      #prompt { padding: 12px; border: 1px solid #27272a; border-radius: 12px; background: #101016; }
       #prompt p { color: #e4e4e7; }
       #prompt input { width: 100%; padding: 9px 10px; margin-bottom: 10px; border-radius: 10px; border: 1px solid #3f3f46; background: #000; color: inherit; outline: none; }
       #prompt input:focus { border-color: #22d3ee; }
       .row { display: flex; gap: 6px; }
-      #status { margin: 4px 0 8px; font-size: 12px; min-height: 16px; color: #a1a1aa; }
+      #status { margin: 0 0 8px; font-size: 12px; min-height: 16px; color: #a1a1aa; }
       #status:empty { display: none; }
       #status.ok { color: #6ee7b7; } #status.err { color: #fda4af; }
 
-      footer { margin-top: 6px; padding: 10px 14px 12px; border-top: 1px solid #1c1c22; background: #0b0b10; }
-      .toggle { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 0; cursor: pointer; color: #d4d4d8; font-size: 12px; }
+      /* ───── save ───── */
+      .saveForm { display: grid; gap: 8px; }
+      .saveForm input { width: 100%; padding: 8px 9px; border-radius: 8px; border: 1px solid #27272a; background: #0f0f14; color: inherit; outline: none; }
+      .saveForm input:focus { border-color: #22d3ee; }
+      .pwRow { display: flex; gap: 6px; }
+      .pwRow button { flex: none; }
+
+      /* ───── generate ───── */
+      #genOut { display: flex; align-items: center; gap: 6px; padding: 10px; border: 1px solid #27272a; border-radius: 12px; background: #0f0f14; }
+      #genPw { flex: 1; min-width: 0; font: 13px ui-monospace, Consolas, monospace; letter-spacing: .3px; color: #67e8f9; word-break: break-all; user-select: all; }
+      .gen-opts { display: grid; gap: 4px; margin: 12px 0; }
+      .gen-len { display: flex; align-items: center; gap: 10px; margin: 12px 0 4px; font-size: 12px; color: #d4d4d8; }
+      .gen-len input { flex: 1; accent-color: #22d3ee; }
+      .gen-len output { width: 26px; text-align: right; font-variant-numeric: tabular-nums; }
+      #genBits { font-size: 11px; color: #71717a; margin-bottom: 4px; }
+
+      /* ───── settings ───── */
+      .toggle { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0; cursor: pointer; color: #d4d4d8; font-size: 12px; }
       .toggle input { appearance: none; flex: none; width: 32px; height: 18px; border-radius: 999px; background: #3f3f46; position: relative; cursor: pointer; transition: background .15s; margin: 0; }
       .toggle input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s; }
       .toggle input:checked { background: linear-gradient(90deg, #22d3ee, #6366f1); }
       .toggle input:checked::after { transform: translateX(14px); }
-      .sessionRow { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 11px; color: #a1a1aa; }
+      .sessionRow { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 11px; color: #a1a1aa; }
       .sessionRow select { flex: 1; padding: 5px 6px; font-size: 11px; }
       .sessionRow button { flex: none; padding: 5px 9px; border-radius: 8px; border: 1px solid #27272a; background: #0f0f14; color: #d4d4d8; font-size: 11px; cursor: pointer; }
       .sessionRow button:hover { border-color: #22d3ee; }
-      #saveBox { margin-top: 10px; border: 1px solid #1c1c22; border-radius: 10px; padding: 8px 10px; }
-      #saveBox summary { cursor: pointer; font-size: 12px; color: #d4d4d8; }
-      .saveForm { display: grid; gap: 6px; margin-top: 8px; }
-      .saveForm input { width: 100%; padding: 7px; border-radius: 8px; border: 1px solid #27272a; background: #0f0f14; color: inherit; }
-      .pwRow { display: flex; gap: 6px; }
-      .pwRow button { flex: none; }
       #autoNote { margin-top: 4px; font-size: 10.5px; color: #71717a; line-height: 1.4; }
     </style>
   </head>
@@ -72,50 +101,108 @@
       <img src="icons/icon.png" alt="" />
       <div><h1>YeCrypt</h1><div id="host"></div></div>
     </header>
-    <main>
-      <div id="prompt" hidden>
-        <p id="promptText"></p>
-        <input id="promptInput" type="password" autocomplete="off" />
-        <select id="promptSelect" hidden></select>
-        <div class="row"><button id="promptOk" class="link">Continue</button><button id="promptCancel" class="ghost">Cancel</button></div>
-      </div>
-      <input id="search" type="search" placeholder="Search logins" hidden />
-      <div id="list"></div>
-      <div id="otp"></div>
-      <details id="saveBox">
-        <summary>Save a login for this site</summary>
-        <div class="saveForm">
-          <input id="saveService" type="text" placeholder="Name (optional)" autocomplete="off" />
-          <input id="saveUser" type="text" placeholder="Username or email" autocomplete="off" />
-          <div class="pwRow">
-            <input id="savePass" type="password" placeholder="Password" autocomplete="off" />
-            <button id="saveShow" type="button" class="ghost">Show</button>
-          </div>
-          <div class="row">
-            <button id="saveBtn" type="button" class="link">Save</button>
-            <button id="saveDiscard" type="button" class="ghost" hidden>Discard</button>
-          </div>
+    <div class="shell">
+      <nav role="tablist" aria-orientation="vertical" aria-label="YeCrypt sections">
+        <button class="tab" role="tab" id="tab-logins" data-tab="logins" aria-controls="pane-logins" aria-selected="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></svg>
+          Logins<span class="badge" id="badgeLogins" hidden></span>
+        </button>
+        <button class="tab" role="tab" id="tab-save" data-tab="save" aria-controls="pane-save" aria-selected="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" /><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7" /><path d="M7 3v4a1 1 0 0 0 1 1h7" /></svg>
+          Save<span class="badge" id="badgeSave" hidden>1</span>
+        </button>
+        <button class="tab" role="tab" id="tab-mfa" data-tab="mfa" aria-controls="pane-mfa" aria-selected="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="m9 12 2 2 4-4" /></svg>
+          MFA<span class="badge" id="badgeMfa" hidden></span>
+        </button>
+        <button class="tab" role="tab" id="tab-generate" data-tab="generate" aria-controls="pane-generate" aria-selected="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" /><path d="M20 3v4M22 5h-4M4 17v2M5 18H3" /></svg>
+          Generate
+        </button>
+        <div class="spacer"></div>
+        <button class="tab" role="tab" id="tab-settings" data-tab="settings" aria-controls="pane-settings" aria-selected="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H3M12 19H3M14 3v4M16 17v4M21 12h-9M21 19h-5M21 5h-3M8 10v4M8 12H3" /></svg>
+          Settings
+        </button>
+      </nav>
+
+      <main class="content">
+        <div id="prompt" hidden>
+          <p id="promptText"></p>
+          <input id="promptInput" type="password" autocomplete="off" />
+          <select id="promptSelect" hidden></select>
+          <div class="row"><button id="promptOk" class="link">Continue</button><button id="promptCancel" class="ghost">Cancel</button></div>
         </div>
-      </details>
-      <div id="status">Looking for logins…</div>
-    </main>
-    <footer>
-      <label class="toggle">Show a YeCrypt button in login fields and use passkeys <input type="checkbox" id="inline" /></label>
-      <label class="toggle">Fill automatically when a page loads <input type="checkbox" id="auto" /></label>
-      <div id="autoNote"></div>
-      <div class="sessionRow">
-        <label for="session">Lock after</label>
-        <select id="session">
-          <option value="5">5 minutes idle</option>
-          <option value="15">15 minutes idle</option>
-          <option value="30">30 minutes idle</option>
-          <option value="60">1 hour idle</option>
-          <option value="240">4 hours idle</option>
-          <option value="0">Until the browser closes</option>
-        </select>
-        <button id="lockNow" type="button">Lock now</button>
-      </div>
-    </footer>
+
+        <div id="panels">
+          <div id="status">Looking for logins…</div>
+
+          <section class="pane" id="pane-logins" role="tabpanel" aria-labelledby="tab-logins">
+            <input id="search" type="search" placeholder="Search logins" hidden />
+            <div id="list"></div>
+          </section>
+
+          <section class="pane" id="pane-save" role="tabpanel" aria-labelledby="tab-save" hidden>
+            <h2 id="saveTitle">Save a login for this site</h2>
+            <div class="saveForm" id="saveBox">
+              <input id="saveService" type="text" placeholder="Name (optional)" autocomplete="off" />
+              <input id="saveUser" type="text" placeholder="Username or email" autocomplete="off" />
+              <div class="pwRow">
+                <input id="savePass" type="password" placeholder="Password" autocomplete="off" />
+                <button id="saveShow" type="button" class="ghost">Show</button>
+              </div>
+              <div class="row">
+                <button id="saveBtn" type="button" class="link">Save</button>
+                <button id="saveDiscard" type="button" class="ghost" hidden>Discard</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="pane" id="pane-mfa" role="tabpanel" aria-labelledby="tab-mfa" hidden>
+            <div id="mfaList"></div>
+          </section>
+
+          <section class="pane" id="pane-generate" role="tabpanel" aria-labelledby="tab-generate" hidden>
+            <h2>Password generator</h2>
+            <div id="genOut">
+              <div id="genPw" aria-live="polite"></div>
+              <button id="genRefresh" type="button" class="ghost" title="Generate another">↻</button>
+            </div>
+            <div class="gen-len"><label for="genLen">Length</label><input id="genLen" type="range" min="8" max="64" value="20" /><output id="genLenOut">20</output></div>
+            <div id="genBits"></div>
+            <div class="gen-opts">
+              <label class="toggle">Lowercase (a–z) <input type="checkbox" data-set="0" checked /></label>
+              <label class="toggle">Uppercase (A–Z) <input type="checkbox" data-set="1" checked /></label>
+              <label class="toggle">Numbers (0–9) <input type="checkbox" data-set="2" checked /></label>
+              <label class="toggle">Symbols (!@#$…) <input type="checkbox" data-set="3" checked /></label>
+            </div>
+            <div class="row">
+              <button id="genCopy" type="button" class="link">Copy</button>
+              <button id="genUse" type="button" class="ghost">Use in Save</button>
+            </div>
+          </section>
+
+          <section class="pane" id="pane-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+            <h2>Settings</h2>
+            <label class="toggle">Show a YeCrypt button in login fields and use passkeys <input type="checkbox" id="inline" /></label>
+            <label class="toggle">Fill automatically when a page loads <input type="checkbox" id="auto" /></label>
+            <div id="autoNote"></div>
+            <div class="sessionRow">
+              <label for="session">Lock after</label>
+              <select id="session">
+                <option value="5">5 minutes idle</option>
+                <option value="15">15 minutes idle</option>
+                <option value="30">30 minutes idle</option>
+                <option value="60">1 hour idle</option>
+                <option value="240">4 hours idle</option>
+                <option value="0">Until the browser closes</option>
+              </select>
+              <button id="lockNow" type="button">Lock now</button>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
     <script src="popup.js"></script>
   </body>
 </html>

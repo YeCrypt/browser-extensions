@@ -49,6 +49,7 @@
     if (!(el instanceof HTMLInputElement) || el.type !== "password") return false;
     if (el.autocomplete === "new-password") return true;
     if (/new.?pass|confirm|repeat|re-?enter|retype|sign.?up|regist|create.?pass/i.test(`${el.name} ${el.id} ${el.placeholder} ${el.getAttribute("aria-label") ?? ""}`)) return true;
+    if (/sign.?up|regist|join|create.?account|cadastr|criar.?conta|new.?account/i.test(`${location.pathname} ${location.hash}`)) return true;
     const scope = el.form ?? document;
     return [...scope.querySelectorAll("input[type=password]")].filter(visible).length >= 2;
   };
@@ -62,8 +63,8 @@
     while (buf[0] >= limit);
     return buf[0] % n;
   };
-  const generatePassword = (maxLen) => {
-    const len = Math.max(GEN_SETS.length, Math.min(20, maxLen > 0 ? maxLen : 20));
+  const generatePassword = (maxLen, want = 20) => {
+    const len = Math.max(GEN_SETS.length, Math.min(want, maxLen > 0 ? maxLen : want));
     const all = GEN_SETS.join("");
     // One of each kind first, so a site's "needs a digit and a symbol" rule always passes.
     const out = GEN_SETS.map((set) => set[randBelow(set.length)]);
@@ -82,13 +83,18 @@
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
   };
-  const fillGenerated = (target) => {
+  // The password fields of the form (the confirmation field gets the same password) and the shortest
+  // length any of them accepts, or 0 when none says.
+  const passwordFields = (target) => {
     const scope = target.form ?? document;
     const fields = [...scope.querySelectorAll("input[type=password]")].filter(visible);
     if (!fields.includes(target)) fields.unshift(target);
     const caps = fields.map((f) => f.maxLength).filter((n) => n > 0);
-    const pw = generatePassword(caps.length ? Math.min(...caps) : 0);
-    // The confirmation field gets the same password.
+    return { fields, cap: caps.length ? Math.min(...caps) : 0 };
+  };
+  const fillGenerated = (target, given) => {
+    const { fields, cap } = passwordFields(target);
+    const pw = given ?? generatePassword(cap);
     for (const f of fields) setValue(f, pw);
     return fields.length;
   };
@@ -104,12 +110,22 @@
       background: transparent; display: none; align-items: center; justify-content: center; }
     .btn.on { display: flex; }
     .btn img { width: 22px; height: 22px; border-radius: 5px; display: block; }
-    .menu { position: fixed; min-width: 260px; max-width: 340px; background: #202022; color: #e4e4e7; border: 1px solid #3f3f46;
+    .menu { position: fixed; width: 300px; background: #202022; color: #e4e4e7; border: 1px solid #3f3f46;
       border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.5); padding: 6px; display: none; font-size: 13px; }
     .menu.on { display: block; }
     .head { padding: 4px 8px 6px; font-size: 11px; color: #a1a1aa; }
     .item { display: block; width: 100%; text-align: left; background: transparent; border: 0; color: inherit; padding: 8px; border-radius: 7px; cursor: pointer; }
     .item:hover { background: #2e2e32; }
+    .tabs { display: flex; gap: 4px; padding: 0 0 6px; margin-bottom: 4px; border-bottom: 1px solid #3f3f46; }
+    .tab { flex: 1; padding: 6px; border: 0; border-radius: 7px; background: transparent; color: #a1a1aa; font-size: 12px; cursor: pointer; }
+    .tab:hover { background: #2a2a2e; color: #e4e4e7; }
+    .tab[aria-selected="true"] { background: #2e2e32; color: #67e8f9; font-weight: 600; }
+    .gpw { margin: 4px 8px 6px; padding: 10px; border-radius: 8px; background: #161618; border: 1px solid #3f3f46;
+      font: 13px ui-monospace, Consolas, monospace; color: #67e8f9; word-break: break-all; user-select: all; }
+    .glen { display: flex; align-items: center; gap: 8px; padding: 2px 8px 6px; font-size: 12px; color: #d4d4d8; }
+    .glen input { flex: 1; accent-color: #22d3ee; }
+    .glen output { width: 22px; text-align: right; font-variant-numeric: tabular-nums; }
+    .gnote { padding: 0 8px 6px; font-size: 11px; color: #a1a1aa; line-height: 1.4; }
     .item b { display: block; font-weight: 600; }
     .item span { display: block; font-size: 11px; color: #a1a1aa; }
     .weak { color: #fbbf24 !important; }
@@ -158,7 +174,10 @@
     field = null;
   };
   const closeMenu = () => {
-    extras = [];
+    tabsFor = null;
+    tab = "logins";
+    gen = null;
+    loginNodes = [];
     menuOpen = false;
     menu.classList.remove("on");
     menu.replaceChildren();
@@ -225,42 +244,117 @@
     return d;
   };
   const header = (t) => text("head", t);
-  // Extra items kept at the end of every view of the menu (the password generator on sign-up forms).
-  let extras = [];
-  const render = (...nodes) => {
-    menu.replaceChildren(...nodes, ...extras);
+  // On a password field the menu has two tabs: the logins, and a tab only for generating a password.
+  let tabsFor = null; // the password field that gets the tabs, or null (no tabs)
+  let tab = "logins";
+  let loginNodes = []; // what the Logins tab shows (the list, or a message)
+  let gen = null; // the password being previewed in the Generate tab: { pw, len }
+
+  const tabBar = () => {
+    const bar = document.createElement("div");
+    bar.className = "tabs";
+    bar.setAttribute("role", "tablist");
+    for (const [id, label] of [["logins", "Logins"], ["generate", "Generate"]]) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "tab";
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", String(tab === id));
+      b.textContent = label;
+      b.addEventListener("mousedown", (e) => e.preventDefault());
+      b.addEventListener("click", (e) => {
+        if (!e.isTrusted) return;
+        tab = id;
+        paint();
+      });
+      bar.append(b);
+    }
+    return bar;
+  };
+
+  const genPanel = (target) => {
+    const { cap } = passwordFields(target);
+    const max = cap > 0 ? Math.max(GEN_SETS.length, Math.min(64, cap)) : 64;
+    if (!gen) gen = { pw: "", len: Math.min(20, max) };
+    gen.len = Math.min(gen.len, max);
+    if (!gen.pw) gen.pw = generatePassword(cap, gen.len);
+    const box = text("gpw", gen.pw);
+
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.min = String(Math.min(8, max));
+    slider.max = String(max);
+    slider.value = String(gen.len);
+    const out = document.createElement("output");
+    out.textContent = String(gen.len);
+    slider.addEventListener("input", () => {
+      gen.len = Number(slider.value);
+      gen.pw = generatePassword(cap, gen.len);
+      out.textContent = String(gen.len);
+      box.textContent = gen.pw;
+    });
+    const len = document.createElement("div");
+    len.className = "glen";
+    const lab = document.createElement("span");
+    lab.textContent = "Length";
+    len.append(lab, slider, out);
+
+    const mk = (label, primary, onClick) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      if (primary) b.className = "primary";
+      b.addEventListener("mousedown", (e) => e.preventDefault());
+      b.addEventListener("click", (e) => e.isTrusted && onClick(b));
+      return b;
+    };
+    const row = document.createElement("div");
+    row.className = "row";
+    row.append(
+      mk("Fill", true, () => {
+        const n = fillGenerated(target, gen.pw);
+        tabsFor = null;
+        render(header("YeCrypt"), text("msg", n > 1 ? "Password filled in both fields." : "Password filled in."));
+        setTimeout(closeMenu, 1800);
+      }),
+      mk("New", false, () => {
+        gen.pw = generatePassword(cap, gen.len);
+        box.textContent = gen.pw;
+      }),
+      mk("Copy", false, (b) => {
+        navigator.clipboard.writeText(gen.pw).then(
+          () => (b.textContent = "Copied"),
+          () => (b.textContent = "Copy failed"),
+        );
+      }),
+    );
+    return [box, len, text("gnote", "Random, made in your browser. YeCrypt offers to save it when you submit."), row];
+  };
+
+  const paint = () => {
+    const body = tabsFor && tab === "generate" ? genPanel(tabsFor) : loginNodes;
+    menu.replaceChildren(...(tabsFor ? [tabBar(), ...body] : body));
     menu.classList.add("on");
     menuOpen = true;
     place();
+  };
+  const render = (...nodes) => {
+    loginNodes = nodes;
+    paint();
   };
 
   const ask = (message) =>
     api.runtime.sendMessage(message).catch(() => ({ ok: false, error: "Could not reach the YeCrypt extension." }));
 
-  const generatorItem = (target) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "item";
-    b.addEventListener("mousedown", (e) => e.preventDefault());
-    const name = document.createElement("b");
-    name.textContent = "Generate a strong password";
-    const sub = document.createElement("span");
-    sub.textContent = "20 random characters, filled here. YeCrypt offers to save it when you submit.";
-    b.append(name, sub);
-    b.addEventListener("click", (e) => {
-      if (!e.isTrusted) return;
-      const n = fillGenerated(target);
-      extras = [];
-      render(header("YeCrypt"), text("msg", n > 1 ? "Password generated and filled in both fields." : "Password generated and filled in."));
-      setTimeout(closeMenu, 1800);
-    });
-    return b;
-  };
-
   async function openMenu() {
     if (!field || busy) return;
     const codeMode = isCodeField(field);
-    extras = !codeMode && isNewPassword(field) ? [generatorItem(field)] : [];
+    // Every password field gets a Generate tab. It opens first when the form looks like a sign-up;
+    // sites word those in too many ways to always tell, so the tab is there on the others too.
+    const isPassword = field instanceof HTMLInputElement && field.type === "password";
+    tabsFor = !codeMode && isPassword ? field : null;
+    tab = tabsFor && isNewPassword(field) ? "generate" : "logins";
+    gen = null;
     render(header("YeCrypt"), text("msg", "Looking for logins…"));
     const res = await ask({ type: "inline-list", otpOnly: codeMode });
     if (!menuOpen) return;
@@ -320,7 +414,6 @@
   async function pick(entryId, otpId, extra) {
     if (busy) return;
     busy = true;
-    extras = [];
     render(header("YeCrypt"), text("msg", "Filling…"));
     const res = await ask({ type: "inline-fill", entryId, otpId, ...extra });
     busy = false;
