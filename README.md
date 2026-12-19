@@ -24,6 +24,14 @@ When the page has no saved login but its address is easy to mistake for one you 
 `paypal.co`, `rnicrosoft.com`, an `xn--` lookalike), the popup and the in-page menu warn that it may be a
 fake login page instead of just saying nothing matched.
 
+## Generating passwords
+
+On a sign-up form (a field marked `new-password`, a confirmation field, or two password fields), the
+YeCrypt button's menu starts with **Generate a strong password**: 20 random characters from the browser's
+own random source, with a letter of each kind, filled into the field and its confirmation. The password is
+not asked from the app. After you submit the form, the usual "Save this login?" card offers to keep it.
+It respects a field's `maxlength` and does not appear on plain login forms.
+
 ## Saving logins
 
 Open the popup on a site and use **Save a login for this site**: name (optional), username or email,

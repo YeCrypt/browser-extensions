@@ -41,6 +41,58 @@
     return el.type === "password" || isCodeField(el) || isLoginUser(el);
   };
 
+  // ───── a strong password for sign-up forms ─────
+  // Made here with the browser's own random source; no password ever comes from the app for this. The
+  // page gets it the way it would get anything the person types. After the form is submitted, the
+  // normal "save this login?" card offers to keep it.
+  const isNewPassword = (el) => {
+    if (!(el instanceof HTMLInputElement) || el.type !== "password") return false;
+    if (el.autocomplete === "new-password") return true;
+    if (/new.?pass|confirm|repeat|re-?enter|retype|sign.?up|regist|create.?pass/i.test(`${el.name} ${el.id} ${el.placeholder} ${el.getAttribute("aria-label") ?? ""}`)) return true;
+    const scope = el.form ?? document;
+    return [...scope.querySelectorAll("input[type=password]")].filter(visible).length >= 2;
+  };
+
+  const GEN_SETS = ["abcdefghijkmnopqrstuvwxyz", "ABCDEFGHJKLMNPQRSTUVWXYZ", "23456789", "!@#$%&*-_+=?"];
+  // A uniform pick from 0..n-1 (rejection sampling, so no modulo bias).
+  const randBelow = (n) => {
+    const limit = Math.floor(0x100000000 / n) * n;
+    const buf = new Uint32Array(1);
+    do crypto.getRandomValues(buf);
+    while (buf[0] >= limit);
+    return buf[0] % n;
+  };
+  const generatePassword = (maxLen) => {
+    const len = Math.max(GEN_SETS.length, Math.min(20, maxLen > 0 ? maxLen : 20));
+    const all = GEN_SETS.join("");
+    // One of each kind first, so a site's "needs a digit and a symbol" rule always passes.
+    const out = GEN_SETS.map((set) => set[randBelow(set.length)]);
+    while (out.length < len) out.push(all[randBelow(all.length)]);
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = randBelow(i + 1);
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out.join("");
+  };
+  // Set a value the way a person typing would, so frameworks that track input notice it.
+  const setValue = (input, value) => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    if (setter) setter.call(input, value);
+    else input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const fillGenerated = (target) => {
+    const scope = target.form ?? document;
+    const fields = [...scope.querySelectorAll("input[type=password]")].filter(visible);
+    if (!fields.includes(target)) fields.unshift(target);
+    const caps = fields.map((f) => f.maxLength).filter((n) => n > 0);
+    const pw = generatePassword(caps.length ? Math.min(...caps) : 0);
+    // The confirmation field gets the same password.
+    for (const f of fields) setValue(f, pw);
+    return fields.length;
+  };
+
   // ───── the button and the menu ─────
   const host = document.createElement("div");
   host.style.cssText = "all:initial;position:fixed;z-index:2147483647;top:0;left:0;width:0;height:0;";
@@ -106,6 +158,7 @@
     field = null;
   };
   const closeMenu = () => {
+    extras = [];
     menuOpen = false;
     menu.classList.remove("on");
     menu.replaceChildren();
@@ -172,8 +225,10 @@
     return d;
   };
   const header = (t) => text("head", t);
+  // Extra items kept at the end of every view of the menu (the password generator on sign-up forms).
+  let extras = [];
   const render = (...nodes) => {
-    menu.replaceChildren(...nodes);
+    menu.replaceChildren(...nodes, ...extras);
     menu.classList.add("on");
     menuOpen = true;
     place();
@@ -182,10 +237,31 @@
   const ask = (message) =>
     api.runtime.sendMessage(message).catch(() => ({ ok: false, error: "Could not reach the YeCrypt extension." }));
 
+  const generatorItem = (target) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "item";
+    b.addEventListener("mousedown", (e) => e.preventDefault());
+    const name = document.createElement("b");
+    name.textContent = "Generate a strong password";
+    const sub = document.createElement("span");
+    sub.textContent = "20 random characters, filled here. YeCrypt offers to save it when you submit.";
+    b.append(name, sub);
+    b.addEventListener("click", (e) => {
+      if (!e.isTrusted) return;
+      const n = fillGenerated(target);
+      extras = [];
+      render(header("YeCrypt"), text("msg", n > 1 ? "Password generated and filled in both fields." : "Password generated and filled in."));
+      setTimeout(closeMenu, 1800);
+    });
+    return b;
+  };
+
   async function openMenu() {
     if (!field || busy) return;
-    render(header("YeCrypt"), text("msg", "Looking for logins…"));
     const codeMode = isCodeField(field);
+    extras = !codeMode && isNewPassword(field) ? [generatorItem(field)] : [];
+    render(header("YeCrypt"), text("msg", "Looking for logins…"));
     const res = await ask({ type: "inline-list", otpOnly: codeMode });
     if (!menuOpen) return;
     if (res?.need) return needsPopup(res);
@@ -244,6 +320,7 @@
   async function pick(entryId, otpId, extra) {
     if (busy) return;
     busy = true;
+    extras = [];
     render(header("YeCrypt"), text("msg", "Filling…"));
     const res = await ask({ type: "inline-fill", entryId, otpId, ...extra });
     busy = false;
