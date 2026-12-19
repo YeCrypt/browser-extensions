@@ -9,6 +9,18 @@ let otpSelect = null;
 function say(text, cls = "") {
   status.className = cls;
   status.textContent = text;
+  // When the app does not know this extension yet, the message carries its ID: offer to copy it.
+  const id = /[a-p]{32}/.exec(text)?.[0];
+  if (id) {
+    const b = document.createElement("button");
+    b.className = "ghost";
+    b.style.marginTop = "8px";
+    b.textContent = "Copy extension ID";
+    b.addEventListener("click", () => {
+      navigator.clipboard.writeText(id).then(() => (b.textContent = "Copied"), () => {});
+    });
+    status.append(document.createElement("br"), b);
+  }
 }
 
 const promptBox = document.getElementById("prompt");
@@ -221,11 +233,14 @@ async function load(extra = {}) {
 // A popup newer than the background worker would silently lose what the person types. The browser
 // only reloads the worker when the extension is reloaded, so say so instead of looping.
 async function start() {
+  if ((await api.runtime.getPlatformInfo().catch(() => ({ os: "win" }))).os !== "win") {
+    return say("YeCrypt supports Windows only for now. Linux and macOS are not supported.", "err");
+  }
   let v = null;
   try {
     v = await api.runtime.sendMessage({ type: "version" });
   } catch {}
-  if (!v || v.version < 13) {
+  if (!v || v.version < 16) {
     return say("The extension is out of date. Open chrome://extensions (or about:debugging) and reload YeCrypt, then try again.", "err");
   }
   void load().then(() => offerCapture());

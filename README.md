@@ -33,8 +33,10 @@ the Windows registry. Linux and macOS are not supported.
 
 1. In YeCrypt open **Settings → Browser Extension**, switch it on and press **Register**.
 2. Chrome / Edge / Brave: open `chrome://extensions`, enable Developer mode, **Load unpacked** and
-   choose this folder. The manifest carries a fixed key, so the extension ID is
-   `iomjhinjnpbleppaceaoocdncchjhicp`, which is the one the app allows.
+   choose this folder. The manifest has no fixed key, so the browser gives the extension an ID of its
+   own. YeCrypt detects it in Chrome, Edge and Brave by itself the next time the app starts or you open
+   Settings → Browser Extension; press **Register** once. Only for another Chromium browser, add its ID
+   there by hand under Other extension IDs. If you skip this, the popup tells you which ID to add.
 3. Firefox: open `about:debugging#/runtime/this-firefox`, **Load Temporary Add-on** and pick
    `manifest.firefox.json` (Firefox runs the background as a script, Chrome as a service worker, and
    Chrome rejects the `scripts` key, which is why there are two manifests). For a permanent install the add-on must be signed (AMO).
@@ -66,8 +68,8 @@ Chrome Web Store text for the review (the "single purpose" field and permission 
   automatic fill; without it the extension has no site access.
 - It does not collect, sell or send any data to a server. Nothing leaves the user's computer.
 
-A store assigns its own ID unless the same key is used. If the Chrome Web Store ID differs, add it
-to `CHROME_EXTENSION_ID` handling in `src-tauri/src/browser_bridge.rs` and register again.
+The extension has no fixed key, so every install (unpacked or from a store) has its own ID, and each
+user presses Register in YeCrypt once; the ID is detected automatically.
 
 ## Automatic fill
 

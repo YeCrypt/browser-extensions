@@ -31,12 +31,17 @@ function connect() {
   p.onDisconnect.addListener(() => {
     const why = api.runtime.lastError?.message ?? p.error?.message ?? "";
     if (port === p) port = null;
-    const missing = /not found|forbidden|not exist/i.test(why);
+    // Chrome says "forbidden" when the host is registered but does not list this extension's ID (a store
+    // build gets its own ID), and "not found" when it is not registered at all.
+    const forbidden = /forbidden/i.test(why);
+    const missing = /not found|not exist/i.test(why);
     const reply = {
       ok: false,
-      error: missing
-        ? "The YeCrypt bridge is not installed. Open YeCrypt → Settings → Browser Extension and register it."
-        : "The YeCrypt bridge stopped. Try again.",
+      error: forbidden
+        ? `YeCrypt does not know this extension yet. In YeCrypt open Settings → Browser Extension → Other extension IDs and add ${api.runtime.id}`
+        : missing
+          ? "The YeCrypt bridge is not installed. Open YeCrypt → Settings → Browser Extension and register it."
+          : "The YeCrypt bridge stopped. Try again.",
     };
     for (const done of pending.values()) done(reply);
     pending.clear();
@@ -50,7 +55,18 @@ async function sessionMinutes() {
   return Number.isInteger(m) && m >= 0 ? m : 15;
 }
 
+// The YeCrypt app and its native host exist for Windows only, for now.
+const WINDOWS_ONLY = "YeCrypt supports Windows only for now. Linux and macOS are not supported.";
+async function onWindows() {
+  try {
+    return (await api.runtime.getPlatformInfo()).os === "win";
+  } catch {
+    return true;
+  }
+}
+
 async function ask(message) {
+  if (!(await onWindows())) return { ok: false, error: WINDOWS_ONLY };
   const sessionM = await sessionMinutes();
   return new Promise((resolve) => {
     const rid = ++seq;
@@ -251,7 +267,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   if (msg?.type === "version") {
-    sendResponse({ version: 13 });
+    sendResponse({ version: 16 });
     return false;
   }
   if (msg?.type === "ping") {
