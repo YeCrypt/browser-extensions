@@ -73,6 +73,45 @@ function nameFromHost(host) {
   return word ? word[0].toUpperCase() + word.slice(1) : "";
 }
 
+// A login the person was already asked about (same site, same username, same password) is not offered
+// again. Only a salted, slow hash is kept (in this browser's local storage), never the login itself, so
+// the list reveals neither passwords nor which accounts exist. A new password gives a new hash, so a
+// password change is still offered.
+let saltPromise = null;
+// One salt per install. The submit and click handlers can fire together, so the first call must finish
+// creating it before a second one looks, or two different salts would be made.
+function fingerprintSalt() {
+  saltPromise ??= (async () => {
+    let { fpSalt } = await api.storage.local.get("fpSalt");
+    if (!fpSalt) {
+      fpSalt = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+      await api.storage.local.set({ fpSalt });
+    }
+    return fpSalt;
+  })();
+  return saltPromise;
+}
+
+async function fingerprint(host, username, password) {
+  const fpSalt = await fingerprintSalt();
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(`${host}\n${(username ?? "").toLowerCase()}\n${password}`), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(fpSalt), iterations: 100000 }, key, 256);
+  return Array.from(new Uint8Array(bits), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function wasAsked(fp) {
+  const { askedLogins = [] } = await api.storage.local.get("askedLogins");
+  return askedLogins.includes(fp);
+}
+
+async function markAsked(fp) {
+  if (!fp) return;
+  const { askedLogins = [] } = await api.storage.local.get("askedLogins");
+  if (askedLogins.includes(fp)) return;
+  await api.storage.local.set({ askedLogins: [...askedLogins, fp].slice(-500) });
+}
+
 // The login captured from a form in this tab, if it is recent enough.
 async function getCap(tabId, maxAge) {
   const key = `cap:${tabId}`;
@@ -178,7 +217,11 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         overwrite: msg.overwrite === true,
         insecureOk: msg.insecureOk === true,
       });
-      if (reply.ok) await api.storage.session?.remove(`cap:${tab.id}`).catch(() => {});
+      if (reply.ok) {
+        const key = `cap:${tab.id}`;
+        await markAsked((await api.storage.session?.get(key))?.[key]?.fp);
+        await api.storage.session?.remove(key).catch(() => {});
+      }
       if (reply.ok && tab.id) await api.action.setBadgeText({ tabId: tab.id, text: "" }).catch(() => {});
       return reply;
     })().then(sendResponse);
@@ -206,7 +249,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   if (msg?.type === "version") {
-    sendResponse({ version: 9 });
+    sendResponse({ version: 12 });
     return false;
   }
   if (msg?.type === "ping") {
@@ -276,8 +319,12 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const host = hostOf(sender.tab.url ?? "");
     const ok = (v, max) => typeof v === "string" && v.length > 0 && v.length <= max;
     if (!inline || !host || !ok(msg.password, 4096)) return { ok: false };
+    const username = ok(msg.username, 320) ? msg.username : "";
+    const fp = await fingerprint(host, username, msg.password);
+    // The same login on the same site was already offered: do not ask again.
+    if (await wasAsked(fp)) return { ok: true, skipped: true };
     await api.storage.session?.set({
-      [`cap:${sender.tab.id}`]: { host, url: sender.tab.url, username: ok(msg.username, 320) ? msg.username : "", password: msg.password, at: Date.now() },
+      [`cap:${sender.tab.id}`]: { fp, host, url: sender.tab.url, username: ok(msg.username, 320) ? msg.username : "", password: msg.password, at: Date.now() },
     });
     await api.action.setBadgeText({ tabId: sender.tab.id, text: "+" }).catch(() => {});
     await api.action.setBadgeBackgroundColor({ tabId: sender.tab.id, color: "#22c55e" }).catch(() => {});
@@ -308,7 +355,12 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // only learns the site and the username, and can only answer yes, replace, or no.
     if (msg.type === "inline-capture-get") {
       const cap = await getCap(tab.id, 2 * 60 * 1000);
-      return cap ? { ok: true, pending: true, host: cap.host, username: cap.username } : { ok: true, pending: false };
+      // Offered once per capture: on the page it was typed on, or the first page after it. Not again on
+      // the pages that follow (a 2FA step, a redirect), or it would nag.
+      if (!cap || cap.offered) return { ok: true, pending: false };
+      await api.storage.session?.set({ [`cap:${tab.id}`]: { ...cap, offered: true } });
+      await markAsked(cap.fp);
+      return { ok: true, pending: true, host: cap.host, username: cap.username };
     }
     if (msg.type === "inline-dismiss") {
       await clearCap(tab.id);
