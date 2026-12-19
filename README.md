@@ -26,6 +26,9 @@ a session held only in the host process. It ends after the idle time chosen in t
 never stored. A vault encrypted at rest always needs it. Reveals are logged and show up in the app's
 Access Report the next time it is opened.
 
+Windows only for now: the YeCrypt app registers the native host for Chrome, Edge, Brave and Firefox in
+the Windows registry. Linux and macOS are not supported.
+
 ## Install (development)
 
 1. In YeCrypt open **Settings → Browser Extension**, switch it on and press **Register**.
@@ -39,6 +42,29 @@ Access Report the next time it is opened.
 Use the toolbar button or `Ctrl+Shift+L` on a login page.
 
 ## Publishing
+
+Build the package with `pnpm pack:extension` (it copies only the files the extension runs, and drops
+the manifest `key`). Never zip this folder by hand: it can hold a `.pem` private key, a `.crx` and a
+`Chrome/` folder from "Pack extension", none of which belong in a store package. The store assigns its
+own extension ID: add it in YeCrypt under Settings → Browser Extension → Other extension IDs.
+
+Store listing URLs: privacy policy `PRIVACY.md` (push it, then use its GitHub URL), home and support
+pages the repository `https://github.com/YeDawa/YeCrypt` and its `/issues`.
+
+Chrome Web Store text for the review (the "single purpose" field and permission justifications):
+
+- **Single purpose:** fill and save logins and 2FA codes from the user's own YeCrypt vault. Everything
+  the extension does (the toolbar popup, the in-page button, automatic fill, the "save this login"
+  card, locking its session) serves that one purpose.
+- **nativeMessaging:** the only way the extension talks to the YeCrypt desktop app on the same computer.
+  The vault is never read by the extension itself.
+- **activeTab, scripting:** to put the chosen username, password or code into the form of the page the
+  user is on.
+- **storage:** its own settings (idle time, switches) and a short-lived, in-memory capture of a login
+  just submitted, so it can offer to save it.
+- **Optional access to http(s) sites:** asked only when the user turns on the in-page button or
+  automatic fill; without it the extension has no site access.
+- It does not collect, sell or send any data to a server. Nothing leaves the user's computer.
 
 A store assigns its own ID unless the same key is used. If the Chrome Web Store ID differs, add it
 to `CHROME_EXTENSION_ID` handling in `src-tauri/src/browser_bridge.rs` and register again.

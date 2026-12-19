@@ -185,6 +185,8 @@ async function fillTab(tab, choice = {}) {
     password: reply.password ?? "",
     totp: reply.totp ?? null,
   });
+  // What YeCrypt just filled is already saved, so submitting it must not offer to save it again.
+  if (reply.password) await markAsked(await fingerprint(startedOn, reply.username ?? "", reply.password)).catch(() => {});
   return { ok: true, filled: result ?? {} };
 }
 
@@ -249,7 +251,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   if (msg?.type === "version") {
-    sendResponse({ version: 12 });
+    sendResponse({ version: 13 });
     return false;
   }
   if (msg?.type === "ping") {
