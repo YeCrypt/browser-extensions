@@ -33,7 +33,8 @@ Access Report the next time it is opened.
    choose this folder. The manifest carries a fixed key, so the extension ID is
    `iomjhinjnpbleppaceaoocdncchjhicp`, which is the one the app allows.
 3. Firefox: open `about:debugging#/runtime/this-firefox`, **Load Temporary Add-on** and pick
-   `manifest.json`. For a permanent install the add-on must be signed (AMO).
+   `manifest.firefox.json` (Firefox runs the background as a script, Chrome as a service worker, and
+   Chrome rejects the `scripts` key, which is why there are two manifests). For a permanent install the add-on must be signed (AMO).
 
 Use the toolbar button or `Ctrl+Shift+L` on a login page.
 
