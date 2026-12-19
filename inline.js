@@ -26,10 +26,19 @@
   // A field that takes a one-time code (2FA): number input or numeric-filtered text input.
   const isCodeField = (i) => i.type === "number" || numericText(i);
 
-  // The button shows only on password, number and (digit-filtered) text inputs.
+  // The username field of a login form: a text/email input right before a password input.
+  const isLoginUser = (el) => {
+    if (!["text", "email", ""].includes(el.type) || isCodeField(el)) return false;
+    const all = [...document.querySelectorAll("input")].filter(visible);
+    const next = all[all.indexOf(el) + 1];
+    return !!next && next.type === "password";
+  };
+
+  // The button shows on password, number and digit-filtered text inputs, plus the username field
+  // of a login form (the one right before a password field).
   const isCandidate = (el) => {
     if (!(el instanceof HTMLInputElement) || !visible(el)) return false;
-    return el.type === "password" || isCodeField(el);
+    return el.type === "password" || isCodeField(el) || isLoginUser(el);
   };
 
   // ───── the button and the menu ─────
