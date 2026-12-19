@@ -211,7 +211,13 @@
       });
       return render(header(`2FA codes for ${res.host}`), ...codes);
     }
-    if (logins.length === 0) return render(header("YeCrypt"), text("msg", `No saved login matches ${res.host}.`));
+    if (logins.length === 0) {
+      const fake = Array.isArray(res.lookalike) && res.lookalike.length > 0;
+      const warn = fake
+        ? text("msg err", `Careful: this site looks like ${res.lookalike.join(", ")}, which you have saved, but it is not the same address. It may be a fake login page.`)
+        : text("msg", `No saved login matches ${res.host}.`);
+      return render(header("YeCrypt"), warn);
+    }
     const otpId = otp.length === 1 ? otp[0].id : undefined;
     const items = logins.map((l) => {
       const b = document.createElement("button");
@@ -381,6 +387,80 @@
         }),
       ),
     );
+  }
+
+  // ───── passkeys ─────
+  // passkey-page.js (in the page) hands over the site's request; the choice is made here, in the closed
+  // shadow root, on a trusted click. The answer goes back as plain data for that script to wrap.
+  const reply = (id, body) => postMessage({ __yec: "pk-reply", id, ...body }, "*");
+  addEventListener("message", (e) => {
+    const d = e.data;
+    if (e.source !== window || !d || d.__yec !== "pk" || typeof d.id !== "string") return;
+    reply(d.id, { status: "ack" });
+    void passkeyRequest(d);
+  });
+
+  async function passkeyRequest(d) {
+    const done = (body) => {
+      hideToast();
+      reply(d.id, body);
+    };
+    const p = d.payload ?? {};
+    const showError = (message) =>
+      showToast(header("YeCrypt · Passkey"), text("msg err", message), buttons(tbtn("Use the browser's", () => done({ status: "fallback" })), tbtn("Cancel", () => done({ status: "cancel" }))));
+    const locked = (res) => {
+      showToast(
+        header("YeCrypt · Passkey"),
+        text("msg", res.need === "master" ? "YeCrypt is locked. Unlock it from the toolbar button, then try the passkey again." : `Unlock the key “${res.keyLabel ?? ""}” from the toolbar button, then try again.`),
+        buttons(
+          tbtn("Open YeCrypt", () => {
+            void ask({ type: "inline-open-popup" });
+            done({ status: "cancel" });
+          }, true),
+          tbtn("Use the browser's", () => done({ status: "fallback" })),
+        ),
+      );
+    };
+
+    if (d.kind === "get") {
+      const res = await ask({ type: "inline-passkey-list", rpId: p.rpId, allow: p.allow });
+      if (res?.need) return locked(res);
+      // No passkey here, or not usable: the browser handles it, with no prompt from us.
+      if (!res?.ok || !(res.passkeys ?? []).length) return done({ status: "fallback" });
+      const use = async (entryId) => {
+        showToast(header("YeCrypt · Passkey"), text("msg", "Signing in…"));
+        const r = await ask({ type: "inline-passkey-get", rpId: p.rpId, challenge: p.challenge, entryId });
+        if (r?.ok) return done({ status: "ok", result: r });
+        if (r?.need) return locked(r);
+        showError(r?.error ?? "Could not use that passkey.");
+      };
+      return showToast(
+        header("YeCrypt · Sign in with a passkey"),
+        text("site", res.rpId ?? ""),
+        ...res.passkeys.map((k) => buttons(tbtn(`${k.username || "(no name)"} · ${k.service}`, () => void use(k.id), true))),
+        buttons(tbtn("Use the browser's", () => done({ status: "fallback" })), tbtn("Cancel", () => done({ status: "cancel" }))),
+      );
+    }
+
+    if (d.kind === "create") {
+      const save = async () => {
+        showToast(header("YeCrypt · Passkey"), text("msg", "Saving…"));
+        const r = await ask({ type: "inline-passkey-create", ...p });
+        if (r?.ok) return done({ status: "ok", result: r });
+        if (r?.exists) return done({ status: "exists" });
+        if (r?.need === "pickKey") return showError("Save one login in YeCrypt first, so it knows which key should protect passkeys, then try again.");
+        if (r?.need) return locked(r);
+        showError(r?.error ?? "Could not save the passkey.");
+      };
+      return showToast(
+        header("YeCrypt · Save a passkey?"),
+        text("site", p.rpId || location.hostname),
+        text("who", p.userName || "no username"),
+        buttons(tbtn("Save in YeCrypt", () => void save(), true), tbtn("Use the browser's", () => done({ status: "fallback" }))),
+        buttons(tbtn("Cancel", () => done({ status: "cancel" }))),
+      );
+    }
+    done({ status: "fallback" });
   }
 
   // On this page, a moment after submitting (if it did not navigate away), and on the next page load.

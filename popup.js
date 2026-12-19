@@ -6,6 +6,16 @@ const status = document.getElementById("status");
 
 let otpSelect = null;
 
+// A page that looks like a site you have a login for, but is not it: likely a fake.
+function warnLookalike(sites) {
+  if (!Array.isArray(sites) || sites.length === 0) return;
+  const w = document.createElement("div");
+  w.className = "warn";
+  w.style.cssText = "margin:0 0 8px;padding:10px;border-radius:10px;background:#3b0d12;border:1px solid #7f1d1d;color:#fecaca;line-height:1.4";
+  w.textContent = `Careful: this site looks like ${sites.join(", ")}, which you have saved, but it is not the same address. It may be a fake login page. YeCrypt did not offer to fill it.`;
+  listEl.prepend(w);
+}
+
 function say(text, cls = "") {
   status.className = cls;
   status.textContent = text;
@@ -180,6 +190,7 @@ async function load(extra = {}) {
       listEl.append(g, ...res.otp.map(otpButton));
       return;
     }
+    warnLookalike(res.lookalike);
     return say(`No saved login matches ${res.host}.`);
   }
   say("");
@@ -240,7 +251,7 @@ async function start() {
   try {
     v = await api.runtime.sendMessage({ type: "version" });
   } catch {}
-  if (!v || v.version < 16) {
+  if (!v || v.version < 18) {
     return say("The extension is out of date. Open chrome://extensions (or about:debugging) and reload YeCrypt, then try again.", "err");
   }
   void load().then(() => offerCapture());

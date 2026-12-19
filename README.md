@@ -4,6 +4,26 @@ Fills logins and 2FA codes from the YeCrypt desktop app. The extension never rea
 the app, and only the login you pick comes back. Everything you are asked (Master Lock passphrase, key
 passphrase, "fill anyway?") is asked in the popup, so you never leave the browser.
 
+## Passkeys
+
+With the in-page button on, the extension answers `navigator.credentials.create/get` for passkeys:
+
+- **Saving:** a site that offers to create a passkey gets a "Save a passkey?" card. The ES256 key pair is
+  made in the YeCrypt host and stored in your vault as an item of category *Passkey*, protected by your own
+  PQC key like any login.
+- **Signing in:** if you have a passkey for the site, a card lists your accounts; one click signs the
+  challenge in the host. The private key never reaches the page or the extension.
+- **Left to the browser:** sites with no passkey of yours, autofill (conditional) requests, security keys,
+  attestation requests and algorithms other than ES256.
+- Only on HTTPS, in the top frame, and the site's passkey domain must belong to the page's own domain.
+- Needs Chrome 111 or newer (Firefox 128).
+
+## Look-alike sites
+
+When the page has no saved login but its address is easy to mistake for one you have (`paypa1.com`,
+`paypal.co`, `rnicrosoft.com`, an `xn--` lookalike), the popup and the in-page menu warn that it may be a
+fake login page instead of just saying nothing matched.
+
 ## Saving logins
 
 Open the popup on a site and use **Save a login for this site**: name (optional), username or email,

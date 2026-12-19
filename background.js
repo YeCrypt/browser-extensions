@@ -267,7 +267,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   if (msg?.type === "version") {
-    sendResponse({ version: 16 });
+    sendResponse({ version: 18 });
     return false;
   }
   if (msg?.type === "ping") {
@@ -306,6 +306,8 @@ api.commands.onCommand.addListener((command) => {
 const SCRIPTS = [
   { setting: "auto", id: "yecrypt-auto", file: "auto.js" },
   { setting: "inline", id: "yecrypt-inline", file: "inline.js" },
+  // Passkeys: runs in the page itself, early, so it can answer navigator.credentials.
+  { setting: "inline", id: "yecrypt-passkey", file: "passkey-page.js", world: "MAIN", runAt: "document_start" },
 ];
 const AUTO_MATCHES = ["https://*/*", "http://*/*"];
 
@@ -317,7 +319,15 @@ async function applyAutoSetting() {
     const registered = (await api.scripting.getRegisteredContentScripts({ ids: [sc.id] })).length > 0;
     if (on && !registered) {
       await api.scripting.registerContentScripts([
-        { id: sc.id, js: [sc.file], matches: AUTO_MATCHES, runAt: "document_idle", allFrames: false, persistAcrossSessions: true },
+        {
+          id: sc.id,
+          js: [sc.file],
+          matches: AUTO_MATCHES,
+          runAt: sc.runAt ?? "document_idle",
+          allFrames: false,
+          persistAcrossSessions: true,
+          ...(sc.world ? { world: sc.world } : {}),
+        },
       ]);
     } else if (!on && registered) {
       await api.scripting.unregisterContentScripts({ ids: [sc.id] });
@@ -379,6 +389,24 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       await api.storage.session?.set({ [`cap:${tab.id}`]: { ...cap, offered: true } });
       await markAsked(cap.fp);
       return { ok: true, pending: true, host: cap.host, username: cap.username };
+    }
+    // Passkeys. The site and the page address are the browser's; only the site's own request comes
+    // from the page, and the host checks that it belongs to this address.
+    if (msg.type === "inline-passkey-list" || msg.type === "inline-passkey-get" || msg.type === "inline-passkey-create") {
+      const str = (v, max) => (typeof v === "string" && v.length <= max ? v : undefined);
+      const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.length <= 1400).slice(0, 64) : []);
+      const base = { url: tab.url, rpId: str(msg.rpId, 253), challenge: str(msg.challenge, 1400) };
+      if (msg.type === "inline-passkey-list") return ask({ ...base, op: "passkey_list", allow: list(msg.allow) });
+      if (msg.type === "inline-passkey-get") return ask({ ...base, op: "passkey_get", entryId: str(msg.entryId, 64) });
+      return ask({
+        ...base,
+        op: "passkey_create",
+        rpName: str(msg.rpName, 120),
+        service: str(msg.rpName, 120),
+        userHandle: str(msg.userHandle, 200),
+        username: str(msg.userName, 320),
+        exclude: list(msg.exclude),
+      });
     }
     if (msg.type === "inline-dismiss") {
       await clearCap(tab.id);
