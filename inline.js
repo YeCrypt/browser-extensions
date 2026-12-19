@@ -64,6 +64,12 @@
     .msg { padding: 8px; color: #d4d4d8; line-height: 1.4; }
     .err { color: #fca5a5; }
     .row { display: flex; gap: 6px; padding: 4px 8px 6px; }
+    .toast { position: fixed; top: 16px; right: 16px; width: 300px; background: #202022; color: #e4e4e7; border: 1px solid #3f3f46;
+      border-radius: 12px; box-shadow: 0 12px 34px rgba(0,0,0,.55); padding: 8px; display: none; font-size: 13px; }
+    .toast.on { display: block; }
+    .toast .site { padding: 2px 8px; font-weight: 600; word-break: break-all; }
+    .toast .who { padding: 0 8px 4px; font-size: 12px; color: #a1a1aa; word-break: break-all; }
+    .row button.primary { background: linear-gradient(90deg, #22d3ee, #6366f1); border: 0; color: #08080c; font-weight: 600; }
     .row button { flex: 1; padding: 7px; border-radius: 7px; border: 1px solid #3f3f46; background: #2e2e32; color: inherit; cursor: pointer; }
   `;
   const btn = document.createElement("button");
@@ -284,7 +290,10 @@
       .slice(0, all.indexOf(pw))
       .reverse()
       .find((i) => ["text", "email", "tel", ""].includes(i.type) && i.value);
-    api.runtime.sendMessage({ type: "inline-capture", username: before?.value ?? "", password: pw.value }).catch(() => {});
+    api.runtime
+      .sendMessage({ type: "inline-capture", username: before?.value ?? "", password: pw.value })
+      .then(() => submitted())
+      .catch(() => {});
   };
   document.addEventListener("submit", (e) => e.isTrusted && capture(), true);
   document.addEventListener(
@@ -296,4 +305,85 @@
     },
     true,
   );
+
+  // ───── "save this login?" ─────
+  // Shown after a login or sign-up form was submitted (here, or on the page it led to). The password
+  // is never given to the page: this only asks the extension to save what it already holds.
+  const toast = document.createElement("div");
+  toast.className = "toast";
+  root.append(toast);
+  const showToast = (...nodes) => {
+    if (!host.isConnected) document.documentElement.append(host);
+    toast.replaceChildren(...nodes);
+    toast.classList.add("on");
+  };
+  const hideToast = () => toast.classList.remove("on");
+  const tbtn = (label, onClick, primary) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    if (primary) b.className = "primary";
+    b.addEventListener("mousedown", (e) => e.preventDefault());
+    b.addEventListener("click", (e) => e.isTrusted && onClick());
+    return b;
+  };
+  const buttons = (...bs) => {
+    const row = document.createElement("div");
+    row.className = "row";
+    row.append(...bs);
+    return row;
+  };
+
+  async function offerSave() {
+    const info = await ask({ type: "inline-capture-get" });
+    if (!info?.pending) return;
+    const save = async (extra = {}) => {
+      showToast(header("YeCrypt"), text("msg", "Saving…"));
+      const res = await ask({ type: "inline-save", ...extra });
+      if (res?.ok) {
+        showToast(header("YeCrypt"), text("msg", res.unchanged ? "Already saved." : res.updated ? "Password updated." : "Login saved."));
+        return void setTimeout(hideToast, 2500);
+      }
+      if (res?.need === "overwrite" || res?.need === "insecure") {
+        const flag = res.need === "overwrite" ? { overwrite: true } : { insecureOk: true };
+        return showToast(
+          header("YeCrypt"),
+          text("msg", res.error ?? ""),
+          buttons(
+            tbtn(res.need === "overwrite" ? "Replace" : "Save anyway", () => void save(flag), true),
+            tbtn("Cancel", () => {
+              hideToast();
+              void ask({ type: "inline-dismiss" });
+            }),
+          ),
+        );
+      }
+      if (res?.need) {
+        // A passphrase is needed: never typed on the page. The popup takes it, and offers this login.
+        void ask({ type: "inline-open-popup" });
+        return showToast(
+          header("YeCrypt"),
+          text("msg", "Confirm in the YeCrypt popup (toolbar button) to save this login."),
+          buttons(tbtn("Close", hideToast)),
+        );
+      }
+      showToast(header("YeCrypt"), text("msg err", res?.error ?? "Something went wrong."), buttons(tbtn("Close", hideToast)));
+    };
+    showToast(
+      header("YeCrypt · Save this login?"),
+      text("site", info.host ?? ""),
+      text("who", info.username || "no username"),
+      buttons(
+        tbtn("Save", () => void save(), true),
+        tbtn("Not now", () => {
+          hideToast();
+          void ask({ type: "inline-dismiss" });
+        }),
+      ),
+    );
+  }
+
+  // On this page, a moment after submitting (if it did not navigate away), and on the next page load.
+  const submitted = () => setTimeout(() => void offerSave(), 800);
+  void offerSave();
 })();

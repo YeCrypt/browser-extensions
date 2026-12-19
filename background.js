@@ -66,6 +66,25 @@ async function ask(message) {
   });
 }
 
+// A name for the login from the site: `www.github.com` becomes `Github`.
+function nameFromHost(host) {
+  const labels = (host ?? "").replace(/^www\./, "").split(":")[0].split(".");
+  const word = labels.length > 1 ? labels[labels.length - 2] : labels[0];
+  return word ? word[0].toUpperCase() + word.slice(1) : "";
+}
+
+// The login captured from a form in this tab, if it is recent enough.
+async function getCap(tabId, maxAge) {
+  const key = `cap:${tabId}`;
+  const cap = (await api.storage.session?.get(key))?.[key];
+  return cap && Date.now() - cap.at < maxAge ? cap : null;
+}
+
+async function clearCap(tabId) {
+  await api.storage.session?.remove(`cap:${tabId}`).catch(() => {});
+  await api.action.setBadgeText({ tabId, text: "" }).catch(() => {});
+}
+
 async function activeTab() {
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
   return tab;
@@ -171,7 +190,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const key = `cap:${tab?.id}`;
       const cap = (await api.storage.session?.get(key))?.[key];
       const fresh = cap && Date.now() - cap.at < 10 * 60 * 1000 && cap.host === hostOf(tab.url ?? "");
-      return fresh ? { username: cap.username, password: cap.password } : {};
+      return fresh ? { host: cap.host, username: cap.username, password: cap.password } : {};
     })().then(sendResponse);
     return true;
   }
@@ -187,7 +206,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   if (msg?.type === "version") {
-    sendResponse({ version: 8 });
+    sendResponse({ version: 9 });
     return false;
   }
   if (msg?.type === "ping") {
@@ -258,7 +277,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const ok = (v, max) => typeof v === "string" && v.length > 0 && v.length <= max;
     if (!inline || !host || !ok(msg.password, 4096)) return { ok: false };
     await api.storage.session?.set({
-      [`cap:${sender.tab.id}`]: { host, username: ok(msg.username, 320) ? msg.username : "", password: msg.password, at: Date.now() },
+      [`cap:${sender.tab.id}`]: { host, url: sender.tab.url, username: ok(msg.username, 320) ? msg.username : "", password: msg.password, at: Date.now() },
     });
     await api.action.setBadgeText({ tabId: sender.tab.id, text: "+" }).catch(() => {});
     await api.action.setBadgeBackgroundColor({ tabId: sender.tab.id, color: "#22c55e" }).catch(() => {});
@@ -269,7 +288,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 // The in-page button. Messages come from our own content script; the tab address is the browser's.
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (sender.id !== api.runtime.id || !sender.tab?.id || !String(msg?.type).startsWith("inline-")) return false;
+  if (sender.id !== api.runtime.id || !sender.tab?.id || !String(msg?.type).startsWith("inline-") || msg.type === "inline-capture") return false;
   (async () => {
     const { inline } = await api.storage.local.get("inline");
     if (!inline) return { ok: false, error: "The in-page button is off." };
@@ -284,6 +303,33 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         weakOk: msg.weakOk === true,
         insecureOk: msg.insecureOk === true,
       });
+    }
+    // The "save this login?" prompt in the page. The captured login stays in this background; the page
+    // only learns the site and the username, and can only answer yes, replace, or no.
+    if (msg.type === "inline-capture-get") {
+      const cap = await getCap(tab.id, 2 * 60 * 1000);
+      return cap ? { ok: true, pending: true, host: cap.host, username: cap.username } : { ok: true, pending: false };
+    }
+    if (msg.type === "inline-dismiss") {
+      await clearCap(tab.id);
+      return { ok: true };
+    }
+    if (msg.type === "inline-save") {
+      const cap = await getCap(tab.id, 2 * 60 * 1000);
+      if (!cap) return { ok: false, error: "There is nothing to save." };
+      const reply = await ask({
+        op: "save",
+        url: cap.url,
+        service: nameFromHost(cap.host),
+        username: cap.username,
+        password: cap.password,
+        overwrite: msg.overwrite === true,
+        insecureOk: msg.insecureOk === true,
+      });
+      if (reply.ok) await clearCap(tab.id);
+      return reply.ok
+        ? { ok: true, unchanged: reply.unchanged === true, updated: reply.updated === true }
+        : { ok: false, need: reply.need, error: reply.error };
     }
     if (msg.type === "inline-open-popup") {
       await api.action?.openPopup?.().catch(() => undefined);

@@ -225,7 +225,7 @@ async function start() {
   try {
     v = await api.runtime.sendMessage({ type: "version" });
   } catch {}
-  if (!v || v.version < 8) {
+  if (!v || v.version < 9) {
     return say("The extension is out of date. Open chrome://extensions (or about:debugging) and reload YeCrypt, then try again.", "err");
   }
   void load().then(() => offerCapture());
@@ -298,14 +298,34 @@ document.getElementById("saveShow").addEventListener("click", (e) => {
   e.target.textContent = savePass.type === "password" ? "Show" : "Hide";
 });
 
-// What was typed on the page when its form was submitted is offered here, ready to save.
+// A name for the login from the site: `www.github.com` becomes `Github`.
+function nameFromHost(host) {
+  const labels = (host ?? "").replace(/^www\./, "").split(":")[0].split(".");
+  const word = labels.length > 1 ? labels[labels.length - 2] : labels[0];
+  return word ? word[0].toUpperCase() + word.slice(1) : "";
+}
+
+// What was typed on the page when its form was submitted comes up here, already filled in (name,
+// username, password), at the top of the popup: the person only has to confirm it.
 async function offerCapture() {
   const cap = await api.runtime.sendMessage({ type: "capture-get" }).catch(() => ({}));
   if (!cap?.password) return;
+  document.getElementById("saveService").value = nameFromHost(cap.host);
   document.getElementById("saveUser").value = cap.username ?? "";
   savePass.value = cap.password;
+  saveBox.querySelector("summary").textContent = "Save this login?";
+  saveBtn.textContent = "Confirm and save";
+  promptBox.after(saveBox);
   saveBox.open = true;
-  say("Login captured from this page. Press Save to keep it in YeCrypt.");
+  const discard = document.getElementById("saveDiscard");
+  discard.hidden = false;
+  discard.onclick = async () => {
+    await api.runtime.sendMessage({ type: "capture-clear" });
+    savePass.value = "";
+    saveBox.open = false;
+    discard.hidden = true;
+    say("");
+  };
 }
 
 saveBtn.addEventListener("click", async () => {
@@ -325,6 +345,7 @@ saveBtn.addEventListener("click", async () => {
         say(res.unchanged ? "Already saved with this password." : res.updated ? "Password updated." : "Login saved.", "ok");
         savePass.value = "";
         void api.runtime.sendMessage({ type: "capture-clear" });
+        document.getElementById("saveDiscard").hidden = true;
         break;
       }
       let answer = null;

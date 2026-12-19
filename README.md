@@ -9,8 +9,11 @@ passphrase, "fill anyway?") is asked in the popup, so you never leave the browse
 Open the popup on a site and use **Save a login for this site**: name (optional), username or email,
 password. If the site already has a login with that username, the popup asks before replacing its
 password. With the in-page button switched on, the extension also remembers (in memory only) what you
-typed when you submit a login or sign-up form; the toolbar icon shows `+` and the popup offers it,
-ready to save. Nothing is sent to YeCrypt until you press **Save**. Saving is not available while the
+typed when you submit a login or sign-up form and shows a **Save this login?** card in the page
+(top right), on that page or on the one it leads to: **Save**, **Not now**, and **Replace** when the
+site already has that username with another password. The password is never handed to the page, and
+a passphrase is never typed there: if one is needed, the card sends you to the popup. The toolbar
+icon also shows `+`, and the popup offers the same login, ready to save. Nothing is sent to YeCrypt until you press **Save**. Saving is not available while the
 decoy vault is active.
 
 ## Independent of the app
