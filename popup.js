@@ -131,6 +131,11 @@ async function load(extra = {}) {
   } catch {
     return say("Could not reach the extension background.", "err");
   }
+  if (res?.need === "master") {
+    const pass = await askUser(res.error || "Enter your Master Lock passphrase to unlock YeCrypt.");
+    if (pass === null) return say("Locked. Enter your passphrase to see the logins.");
+    return load({ ...extra, masterPass: pass });
+  }
   if (res?.need === "key") {
     const pass = await askUser(`${res.error} Passphrase of key “${res.keyLabel ?? ""}”.`);
     if (pass === null) return say("Cancelled.");
@@ -207,7 +212,7 @@ async function start() {
   try {
     v = await api.runtime.sendMessage({ type: "version" });
   } catch {}
-  if (!v || v.version < 6) {
+  if (!v || v.version < 7) {
     return say("The extension is out of date. Open chrome://extensions (or about:debugging) and reload YeCrypt, then try again.", "err");
   }
   void load();
@@ -253,3 +258,20 @@ wire(autoBox, "auto");
 wire(inlineBox, "inline");
 
 void showAutoState();
+
+// ───── session ─────
+// The extension has its own session, apart from the YeCrypt window: it ends after this idle time,
+// when the browser closes, or with "Lock now".
+const sessionEl = document.getElementById("session");
+void api.runtime.sendMessage({ type: "session-get" }).then((r) => {
+  if (r && sessionEl) sessionEl.value = String(r.minutes);
+});
+sessionEl?.addEventListener("change", () => {
+  void api.runtime.sendMessage({ type: "session-set", minutes: Number(sessionEl.value) });
+});
+document.getElementById("lockNow")?.addEventListener("click", async () => {
+  await api.runtime.sendMessage({ type: "lock" });
+  listEl.replaceChildren();
+  otpEl.replaceChildren();
+  say("Locked. Close and reopen this popup to unlock again.", "ok");
+});

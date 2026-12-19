@@ -12,16 +12,58 @@ function hostOf(url) {
   }
 }
 
-async function ask(message) {
-  try {
-    const reply = await api.runtime.sendNativeMessage(HOST, message);
-    return reply ?? { ok: false, error: "No answer from YeCrypt." };
-  } catch (e) {
-    return {
+// One long-lived connection to the host. The host process keeps the unlocked session (passphrases and
+// the vault key, in its memory only), so it lives as long as this port: closing the browser, a lock,
+// or the idle timeout ends it. The YeCrypt app does not need to be open.
+let port = null;
+let seq = 0;
+const pending = new Map();
+
+function connect() {
+  const p = api.runtime.connectNative(HOST);
+  p.onMessage.addListener((m) => {
+    const done = pending.get(m?.rid);
+    if (done) {
+      pending.delete(m.rid);
+      done(m);
+    }
+  });
+  p.onDisconnect.addListener(() => {
+    const why = api.runtime.lastError?.message ?? p.error?.message ?? "";
+    if (port === p) port = null;
+    const missing = /not found|forbidden|not exist/i.test(why);
+    const reply = {
       ok: false,
-      error: "The YeCrypt bridge is not installed. Open YeCrypt → Settings → Browser Extension and register it.",
+      error: missing
+        ? "The YeCrypt bridge is not installed. Open YeCrypt → Settings → Browser Extension and register it."
+        : "The YeCrypt bridge stopped. Try again.",
     };
-  }
+    for (const done of pending.values()) done(reply);
+    pending.clear();
+  });
+  return p;
+}
+
+// The idle time of the session, chosen in the popup. 0 means until the browser closes.
+async function sessionMinutes() {
+  const { sessionMinutes: m } = await api.storage.local.get("sessionMinutes");
+  return Number.isInteger(m) && m >= 0 ? m : 15;
+}
+
+async function ask(message) {
+  const sessionM = await sessionMinutes();
+  return new Promise((resolve) => {
+    const rid = ++seq;
+    pending.set(rid, (m) => resolve(m ?? { ok: false, error: "No answer from YeCrypt." }));
+    try {
+      port ??= connect();
+      port.postMessage({ ...message, sessionMinutes: sessionM, rid });
+    } catch {
+      pending.delete(rid);
+      port = null;
+      resolve({ ok: false, error: "The YeCrypt bridge is not installed. Open YeCrypt → Settings → Browser Extension and register it." });
+    }
+  });
 }
 
 async function activeTab() {
@@ -39,6 +81,7 @@ async function listTab(tab, extra = {}) {
   const reply = await ask({
     op: "list",
     url: tab.url,
+    masterPass: typeof extra.masterPass === "string" ? extra.masterPass : undefined,
     keyId: typeof extra.keyId === "string" ? extra.keyId : undefined,
     keyPass: typeof extra.keyPass === "string" ? extra.keyPass : undefined,
     otpOnly: extra.otpOnly === true,
@@ -56,13 +99,8 @@ async function fillTab(tab, choice = {}) {
   }
   const startedOn = hostOf(tab.url);
   // The address comes from the browser, never from the page. The app still asks for approval.
-  // Proof that the Master Lock passphrase was already typed in this browser session. It is a random
-  // token kept in memory only (cleared when the browser closes), never the passphrase itself.
-  const stored = await api.storage.session?.get("grant").catch(() => ({}));
-  const grant = typeof stored?.grant === "string" ? stored.grant : undefined;
   const reply = await ask({
     op: "fill",
-    grant,
     url: tab.url,
     entryId: typeof choice.entryId === "string" ? choice.entryId : undefined,
     otpId: typeof choice.otpId === "string" ? choice.otpId : undefined,
@@ -75,8 +113,6 @@ async function fillTab(tab, choice = {}) {
     otpOnly: choice.otpOnly === true,
     insecureOk: choice.insecureOk === true,
   });
-  if (reply.grant) await api.storage.session?.set({ grant: reply.grant }).catch(() => {});
-  if (reply.need === "master" && grant) await api.storage.session?.remove("grant").catch(() => {});
   if (!reply.ok) return reply;
 
   // The person may have taken a while: never fill a page the tab has moved on to.
@@ -106,11 +142,25 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   if (msg?.type === "version") {
-    sendResponse({ version: 6 });
+    sendResponse({ version: 7 });
     return false;
   }
   if (msg?.type === "ping") {
     ask({ op: "ping" }).then(sendResponse);
+    return true;
+  }
+  // Ends the session now: the host drops the vault key and every remembered passphrase.
+  if (msg?.type === "lock") {
+    ask({ op: "lock" }).then(sendResponse);
+    return true;
+  }
+  if (msg?.type === "session-get") {
+    sessionMinutes().then((minutes) => sendResponse({ minutes }));
+    return true;
+  }
+  if (msg?.type === "session-set") {
+    const m = Number.isInteger(msg.minutes) && msg.minutes >= 0 && msg.minutes <= 1440 ? msg.minutes : 15;
+    api.storage.local.set({ sessionMinutes: m }).then(() => sendResponse({ ok: true }));
     return true;
   }
   return false;

@@ -2,8 +2,16 @@
 
 Fills logins and 2FA codes from the YeCrypt desktop app. The extension never reads the vault: it asks
 the app, and only the login you pick comes back. Everything you are asked (Master Lock passphrase, key
-passphrase, "fill anyway?") is asked in the popup, so you never leave the browser. YeCrypt only has to
-be running with its screen unlocked.
+passphrase, "fill anyway?") is asked in the popup, so you never leave the browser.
+
+## Independent of the app
+
+The native host (`yec-bridge`) opens the vault files itself, so the YeCrypt window can be closed, and
+locking it does not lock the extension. The popup asks for the Master Lock passphrase once; that starts
+a session held only in the host process. It ends after the idle time chosen in the popup (5 minutes to
+4 hours, or until the browser closes), with **Lock now**, or when the browser closes. The passphrase is
+never stored. A vault encrypted at rest always needs it. Reveals are logged and show up in the app's
+Access Report the next time it is opened.
 
 ## Install (development)
 

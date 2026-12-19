@@ -54,6 +54,10 @@
       .toggle input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s; }
       .toggle input:checked { background: linear-gradient(90deg, #22d3ee, #6366f1); }
       .toggle input:checked::after { transform: translateX(14px); }
+      .sessionRow { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 11px; color: #a1a1aa; }
+      .sessionRow select { flex: 1; padding: 5px 6px; font-size: 11px; }
+      .sessionRow button { flex: none; padding: 5px 9px; border-radius: 8px; border: 1px solid #27272a; background: #0f0f14; color: #d4d4d8; font-size: 11px; cursor: pointer; }
+      .sessionRow button:hover { border-color: #22d3ee; }
       #autoNote { margin-top: 4px; font-size: 10.5px; color: #71717a; line-height: 1.4; }
     </style>
   </head>
@@ -77,6 +81,18 @@
       <label class="toggle">Show a YeCrypt button in login fields <input type="checkbox" id="inline" /></label>
       <label class="toggle">Fill automatically when a page loads <input type="checkbox" id="auto" /></label>
       <div id="autoNote"></div>
+      <div class="sessionRow">
+        <label for="session">Lock after</label>
+        <select id="session">
+          <option value="5">5 minutes idle</option>
+          <option value="15">15 minutes idle</option>
+          <option value="30">30 minutes idle</option>
+          <option value="60">1 hour idle</option>
+          <option value="240">4 hours idle</option>
+          <option value="0">Until the browser closes</option>
+        </select>
+        <button id="lockNow" type="button">Lock now</button>
+      </div>
     </footer>
     <script src="popup.js"></script>
   </body>
