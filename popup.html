@@ -150,7 +150,10 @@
             <h2 id="saveTitle">Save a login for this site</h2>
             <div class="saveForm" id="saveBox">
               <input id="saveService" type="text" placeholder="Name (optional)" autocomplete="off" />
-              <input id="saveUser" type="text" placeholder="Username or email" autocomplete="off" />
+              <div class="pwRow">
+                <input id="saveUser" type="text" placeholder="Username or email" autocomplete="off" />
+                <button id="saveAliasBtn" type="button" class="ghost" title="Generate masked email alias">Alias</button>
+              </div>
               <div class="pwRow">
                 <input id="savePass" type="password" placeholder="Password" autocomplete="off" />
                 <button id="saveShow" type="button" class="ghost">Show</button>
@@ -188,6 +191,15 @@
               <button id="genCopy" type="button" class="link">Copy</button>
               <button id="genUse" type="button" class="ghost">Use in Save</button>
             </div>
+            <h2 style="margin-top:16px">Email alias</h2>
+            <div id="aliasOut" style="display:flex;align-items:center;gap:6px;padding:10px;border:1px solid #27272a;border-radius:12px;background:#0f0f14;">
+              <div id="aliasValue" style="flex:1;min-width:0;font:12px ui-monospace,Consolas,monospace;color:#a5b4fc;word-break:break-all;user-select:all;">Click Generate</div>
+              <button id="aliasRefresh" type="button" class="ghost" title="Generate alias">↻</button>
+            </div>
+            <div class="row" style="margin-top:8px">
+              <button id="aliasCopy" type="button" class="link" disabled>Copy alias</button>
+              <button id="aliasUse" type="button" class="ghost" disabled>Use in Save</button>
+            </div>
           </section>
 
           <section class="pane" id="pane-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
@@ -206,6 +218,19 @@
                 <option value="0">Until the browser closes</option>
               </select>
               <button id="lockNow" type="button">Lock now</button>
+            </div>
+            <h2 style="margin-top:16px">Email alias provider</h2>
+            <div class="saveForm" style="gap:8px">
+              <select id="aliasProvider">
+                <option value="">Disabled</option>
+                <option value="simplelogin">SimpleLogin</option>
+                <option value="addy">Addy.io (AnonAddy)</option>
+                <option value="duckduckgo">DuckDuckGo Email</option>
+              </select>
+              <input id="aliasKey" type="password" placeholder="API Key / Bearer Token" autocomplete="off" />
+              <input id="aliasDomain" type="text" placeholder="Addy.io domain (default: anonaddy.me)" autocomplete="off" hidden />
+              <input id="aliasBaseUrl" type="text" placeholder="Custom server URL (optional)" autocomplete="off" hidden />
+              <button id="aliasSaveCfg" type="button" class="ghost">Save alias settings</button>
             </div>
           </section>
         </div>

@@ -559,3 +559,112 @@ async function fillItem(entryId, extra = {}) {
     say("Could not reach the extension background.", "err");
   }
 }
+
+// ───── email alias generator ─────
+const aliasProviderEl = document.getElementById("aliasProvider");
+const aliasKeyEl = document.getElementById("aliasKey");
+const aliasDomainEl = document.getElementById("aliasDomain");
+const aliasBaseUrlEl = document.getElementById("aliasBaseUrl");
+const aliasValueEl = document.getElementById("aliasValue");
+const aliasCopyBtn = document.getElementById("aliasCopy");
+const aliasUseBtn = document.getElementById("aliasUse");
+let lastGeneratedAlias = "";
+
+function syncAliasFieldVisibility() {
+  const p = aliasProviderEl.value;
+  aliasDomainEl.hidden = p !== "addy";
+  aliasBaseUrlEl.hidden = p !== "simplelogin" && p !== "addy";
+}
+
+function originForAliasProvider(provider, baseUrl) {
+  if (provider === "duckduckgo") return "https://quack.duckduckgo.com/*";
+  const def = provider === "addy" ? "https://app.addy.io" : "https://app.simplelogin.io";
+  const raw = (baseUrl || def).trim().replace(/\/+$/, "");
+  try {
+    const u = new URL(raw);
+    return `${u.origin}/*`;
+  } catch {
+    return `${def}/*`;
+  }
+}
+
+aliasProviderEl.addEventListener("change", syncAliasFieldVisibility);
+
+api.storage.local
+  .get(["aliasProvider", "aliasApiKey", "aliasDomain", "aliasBaseUrl"])
+  .then((cfg) => {
+    aliasProviderEl.value = cfg.aliasProvider || "";
+    aliasKeyEl.value = cfg.aliasApiKey || "";
+    aliasDomainEl.value = cfg.aliasDomain || "";
+    aliasBaseUrlEl.value = cfg.aliasBaseUrl || "";
+    syncAliasFieldVisibility();
+  })
+  .catch(() => {});
+
+document.getElementById("aliasSaveCfg").addEventListener("click", async () => {
+  const provider = aliasProviderEl.value;
+  const apiKey = aliasKeyEl.value.trim();
+  const domain = aliasDomainEl.value.trim();
+  const baseUrl = aliasBaseUrlEl.value.trim();
+  if (provider && api.permissions?.request) {
+    const origin = originForAliasProvider(provider, baseUrl);
+    await api.permissions.request({ origins: [origin] }).catch(() => false);
+  }
+  await api.storage.local.set({
+    aliasProvider: provider,
+    aliasApiKey: apiKey,
+    aliasDomain: domain,
+    aliasBaseUrl: baseUrl,
+  });
+  say(provider ? "Alias provider settings saved." : "Email alias generator disabled.", "ok");
+});
+
+async function generateAliasNow() {
+  const cfg = await api.storage.local.get(["aliasProvider", "aliasBaseUrl"]);
+  if (cfg.aliasProvider && api.permissions?.request) {
+    const origin = originForAliasProvider(cfg.aliasProvider, cfg.aliasBaseUrl);
+    await api.permissions.request({ origins: [origin] }).catch(() => false);
+  }
+  say("Generating email alias…");
+  const res = await api.runtime.sendMessage({ type: "alias-generate" });
+  if (!res?.ok || !res.alias) {
+    say(res?.error ?? "Could not generate alias.", "err");
+    return null;
+  }
+  lastGeneratedAlias = res.alias;
+  aliasValueEl.textContent = res.alias;
+  aliasCopyBtn.disabled = false;
+  aliasUseBtn.disabled = false;
+  say("Email alias generated.", "ok");
+  return res.alias;
+}
+
+document.getElementById("aliasRefresh").addEventListener("click", () => {
+  void generateAliasNow();
+});
+
+aliasCopyBtn.addEventListener("click", () => {
+  if (!lastGeneratedAlias) return;
+  navigator.clipboard.writeText(lastGeneratedAlias).then(
+    () => {
+      aliasCopyBtn.textContent = "Copied";
+      setTimeout(() => (aliasCopyBtn.textContent = "Copy alias"), 1500);
+    },
+    () => say("Could not copy to the clipboard.", "err")
+  );
+});
+
+aliasUseBtn.addEventListener("click", () => {
+  if (!lastGeneratedAlias) return;
+  document.getElementById("saveUser").value = lastGeneratedAlias;
+  if (!savePass.value && genPw.textContent) savePass.value = genPw.textContent;
+  showTab("save");
+  say("Alias added to Save form.", "ok");
+});
+
+document.getElementById("saveAliasBtn").addEventListener("click", async () => {
+  const alias = await generateAliasNow();
+  if (alias) {
+    document.getElementById("saveUser").value = alias;
+  }
+});

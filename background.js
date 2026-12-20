@@ -328,6 +328,84 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     api.storage.local.set({ sessionMinutes: m }).then(() => sendResponse({ ok: true }));
     return true;
   }
+  if (msg?.type === "alias-generate") {
+    (async () => {
+      const cfg = await api.storage.local.get([
+        "aliasProvider",
+        "aliasApiKey",
+        "aliasDomain",
+        "aliasBaseUrl",
+      ]);
+      const provider = cfg.aliasProvider || "";
+      const apiKey = (cfg.aliasApiKey || "").trim();
+      if (!provider) return { ok: false, error: "Choose an email alias provider in Settings first." };
+      if (!apiKey) return { ok: false, error: "Enter your API key/token for the alias provider in Settings." };
+
+      const tab = await activeTab().catch(() => null);
+      const host = tab?.url ? hostOf(tab.url) : null;
+      const note = host ? `YeCrypt: ${host}` : "YeCrypt alias";
+
+      try {
+        if (provider === "simplelogin") {
+          const base = (cfg.aliasBaseUrl || "https://app.simplelogin.io").replace(/\/+$/, "");
+          const qs = host ? `?hostname=${encodeURIComponent(host)}` : "";
+          const res = await fetch(`${base}/api/alias/random/new${qs}`, {
+            method: "POST",
+            headers: {
+              Authentication: apiKey,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ note }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data?.alias) {
+            return { ok: false, error: data?.error || `SimpleLogin error (${res.status})` };
+          }
+          return { ok: true, alias: data.alias };
+        }
+
+        if (provider === "addy") {
+          const base = (cfg.aliasBaseUrl || "https://app.addy.io").replace(/\/+$/, "");
+          const domain = (cfg.aliasDomain || "anonaddy.me").trim();
+          const res = await fetch(`${base}/api/v1/aliases`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${apiKey}`,
+              "Content-Type": "application/json",
+              Accept: "application/json",
+              "X-Requested-With": "XMLHttpRequest",
+            },
+            body: JSON.stringify({ domain, description: note }),
+          });
+          const data = await res.json().catch(() => ({}));
+          const email = data?.data?.email;
+          if (!res.ok || !email) {
+            return { ok: false, error: data?.message || `Addy.io error (${res.status})` };
+          }
+          return { ok: true, alias: email };
+        }
+
+        if (provider === "duckduckgo") {
+          const res = await fetch("https://quack.duckduckgo.com/api/email/addresses", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${apiKey}`,
+            },
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data?.address) {
+            return { ok: false, error: data?.error || `DuckDuckGo error (${res.status})` };
+          }
+          return { ok: true, alias: `${data.address}@duck.com` };
+        }
+
+        return { ok: false, error: "Unsupported alias provider." };
+      } catch (e) {
+        return { ok: false, error: `Network error: ${e?.message ?? String(e)}` };
+      }
+    })().then(sendResponse);
+    return true;
+  }
   return false;
 });
 
