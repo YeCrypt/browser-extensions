@@ -4,9 +4,10 @@ const listEl = document.getElementById("list");
 const status = document.getElementById("status");
 const panelsEl = document.getElementById("panels");
 const mfaListEl = document.getElementById("mfaList");
+const itemsListEl = document.getElementById("itemsList");
 
 // ───── side tabs ─────
-const TABS = ["logins", "save", "mfa", "generate", "settings"];
+const TABS = ["logins", "save", "mfa", "items", "generate", "settings"];
 function showTab(name) {
   for (const t of TABS) {
     const on = t === name;
@@ -16,6 +17,7 @@ function showTab(name) {
     document.getElementById(`pane-${t}`).hidden = !on;
   }
   if (name === "generate" && !genPw.textContent) regenerate();
+  if (name === "items" && itemsListEl.childElementCount === 0) void loadItems();
 }
 function setBadge(id, n) {
   const el = document.getElementById(id);
@@ -492,3 +494,68 @@ document.getElementById("genUse").addEventListener("click", () => {
   showTab("save");
   say("Password added to the Save form.", "ok");
 });
+
+// ───── cards & identities ─────
+async function loadItems(extra = {}) {
+  itemsListEl.replaceChildren();
+  const res = await api.runtime.sendMessage({ type: "list-items", ...extra });
+  if (!res?.ok) {
+    if (res?.need === "master") {
+      const answer = await askUser(res.error || "Enter your Master Lock passphrase.");
+      if (answer !== null) return loadItems({ ...extra, masterPass: answer });
+    } else if (res?.need === "keyPass") {
+      const answer = await askUser(`Passphrase of key “${res.keyLabel ?? ""}”.`);
+      if (answer !== null) return loadItems({ ...extra, keyId: res.keyId, keyPass: answer });
+    } else {
+      itemsListEl.append(emptyNote(res?.error ?? "Could not load cards & identities."));
+    }
+    return;
+  }
+  const items = res.items ?? [];
+  setBadge("badgeItems", items.length);
+  if (items.length === 0) {
+    itemsListEl.append(emptyNote("No cards or identities saved in YeCrypt yet."));
+    return;
+  }
+  for (const it of items) {
+    const b = document.createElement("button");
+    b.className = "item";
+    const av = avatar(it.title || it.kind);
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    const t = document.createElement("div");
+    t.className = "title";
+    t.textContent = it.title || (it.kind === "card" ? "Card" : "Identity");
+    const sub = document.createElement("div");
+    sub.className = "sub";
+    sub.textContent = it.subtitle || it.kind;
+    meta.append(t, sub);
+    b.append(av, meta);
+    b.addEventListener("click", () => void fillItem(it.id));
+    itemsListEl.append(b);
+  }
+}
+
+async function fillItem(entryId, extra = {}) {
+  say("Filling form…");
+  try {
+    const res = await api.runtime.sendMessage({ type: "fill-item", entryId, ...extra });
+    if (res?.ok) {
+      const n = res.filled?.count ?? 0;
+      say(n > 0 ? `Filled ${n} field(s).` : "No matching payment or address fields found on this page.", n > 0 ? "ok" : "");
+      if (n > 0) setTimeout(() => window.close(), 500);
+      return;
+    }
+    if (res?.need === "master") {
+      const answer = await askUser(res.error || "Enter your Master Lock passphrase.");
+      if (answer !== null) return fillItem(entryId, { ...extra, masterPass: answer });
+    } else if (res?.need === "insecure") {
+      const ok = await askUser(res.error, { secret: false });
+      if (ok) return fillItem(entryId, { ...extra, insecureOk: true });
+    } else {
+      say(res?.error ?? "Could not fill item.", "err");
+    }
+  } catch {
+    say("Could not reach the extension background.", "err");
+  }
+}

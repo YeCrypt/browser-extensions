@@ -217,6 +217,46 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     fillActiveTab(msg).then(sendResponse);
     return true;
   }
+  if (msg?.type === "list-items") {
+    ask({
+      op: "list_items",
+      masterPass: typeof msg.masterPass === "string" ? msg.masterPass : undefined,
+      keyId: typeof msg.keyId === "string" ? msg.keyId : undefined,
+      keyPass: typeof msg.keyPass === "string" ? msg.keyPass : undefined,
+    }).then(sendResponse);
+    return true;
+  }
+  if (msg?.type === "fill-item") {
+    (async () => {
+      const tab = await activeTab();
+      if (!tab?.id || !tab.url || !hostOf(tab.url)) {
+        return { ok: false, error: "This page can't be filled." };
+      }
+      const startedOn = hostOf(tab.url);
+      const reply = await ask({
+        op: "fill_item",
+        url: tab.url,
+        entryId: typeof msg.entryId === "string" ? msg.entryId : undefined,
+        masterPass: typeof msg.masterPass === "string" ? msg.masterPass : undefined,
+        keyId: typeof msg.keyId === "string" ? msg.keyId : undefined,
+        keyPass: typeof msg.keyPass === "string" ? msg.keyPass : undefined,
+        insecureOk: msg.insecureOk === true,
+      });
+      if (!reply.ok) return reply;
+      const now = await api.tabs.get(tab.id);
+      if (hostOf(now.url ?? "") !== startedOn) {
+        return { ok: false, error: "The tab changed while waiting, so nothing was filled." };
+      }
+      await api.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] });
+      const result = await api.tabs.sendMessage(tab.id, {
+        type: "yecrypt-fill-item",
+        kind: reply.kind,
+        fields: reply.fields,
+      });
+      return { ok: true, filled: result ?? {} };
+    })().then(sendResponse);
+    return true;
+  }
   // Save a login typed on this site (the popup's form, or what was captured from the page).
   if (msg?.type === "save") {
     (async () => {
